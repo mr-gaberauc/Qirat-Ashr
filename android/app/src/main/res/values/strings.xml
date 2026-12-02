@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">القراءات العشر</string>
-    <string name="title_activity_main">القراءات العشر</string>
+    <string name="app_name">جامع القراءات</string>
+    <string name="title_activity_main">مصحف جامع القراءات العشر الميسر</string>
     <string name="package_name">net.qiraat.ashr</string>
     <string name="custom_url_scheme">net.qiraat.ashr</string>
 </resources>

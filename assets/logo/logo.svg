@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1900" height="600" viewBox="0 0 1900 600"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f7356"/><stop offset="1" stop-color="#0d4a37"/></linearGradient>
+<clipPath id="rr"><rect x="24" y="24" width="976" height="976" rx="210"/></clipPath></defs><rect width="1900" height="600" fill="#fbf3df"/><g transform="translate(1580,300) scale(0.5) translate(-512,-512)"><rect x="24" y="24" width="976" height="976" rx="210" fill="url(#g)"/><rect x="24" y="24" width="976" height="976" rx="210" fill="none" stroke="#d9b45f" stroke-width="22"/><g transform="translate(512,520) scale(0.86) translate(-512,-512)">
+<g stroke="#b8903f" stroke-width="30" stroke-linecap="round"><line x1="350" y1="770" x2="690" y2="930"/><line x1="674" y1="770" x2="334" y2="930"/></g>
+<g stroke="#d9b45f" stroke-width="18" stroke-linecap="round"><line x1="350" y1="770" x2="690" y2="930"/><line x1="674" y1="770" x2="334" y2="930"/></g>
+<path d="M512,600 C430,552 320,546 214,574 L214,800 C320,774 430,782 512,830 C594,782 704,774 810,800 L810,574 C704,546 594,552 512,600 Z" fill="#d9b45f"/>
+<path d="M512,588 C440,540 336,532 240,556 L240,772 C336,750 440,756 512,800 Z" fill="#fbf3df"/>
+<path d="M512,588 C584,540 688,532 784,556 L784,772 C688,750 584,756 512,800 Z" fill="#f4e8c8"/>
+<path d="M490,610 C430,578 350,572 268,590" fill="none" stroke="#174f3c" stroke-opacity=".35" stroke-width="7" stroke-linecap="round"/>
+<path d="M534,610 C594,578 674,572 756,590" fill="none" stroke="#174f3c" stroke-opacity=".35" stroke-width="7" stroke-linecap="round"/>
+<path d="M490,644 C430,612 350,606 268,624" fill="none" stroke="#174f3c" stroke-opacity=".35" stroke-width="7" stroke-linecap="round"/>
+<path d="M534,644 C594,612 674,606 756,624" fill="none" stroke="#174f3c" stroke-opacity=".35" stroke-width="7" stroke-linecap="round"/>
+<path d="M490,678 C430,646 350,640 268,658" fill="none" stroke="#174f3c" stroke-opacity=".35" stroke-width="7" stroke-linecap="round"/>
+<path d="M534,678 C594,646 674,640 756,658" fill="none" stroke="#174f3c" stroke-opacity=".35" stroke-width="7" stroke-linecap="round"/>
+<path d="M490,712 C430,680 350,674 268,692" fill="none" stroke="#174f3c" stroke-opacity=".35" stroke-width="7" stroke-linecap="round"/>
+<path d="M534,712 C594,680 674,674 756,692" fill="none" stroke="#174f3c" stroke-opacity=".35" stroke-width="7" stroke-linecap="round"/>
+<path d="M490,746 C430,714 350,708 268,726" fill="none" stroke="#174f3c" stroke-opacity=".35" stroke-width="7" stroke-linecap="round"/>
+<path d="M534,746 C594,714 674,708 756,726" fill="none" stroke="#174f3c" stroke-opacity=".35" stroke-width="7" stroke-linecap="round"/>
+<line x1="512" y1="588" x2="512" y2="800" stroke="#b8903f" stroke-width="6"/>
+<polygon points="657.0,463.0 367.0,463.0 367.0,173.0 657.0,173.0" fill="#d9b45f"/><polygon points="512.0,523.0 307.0,318.0 512.0,113.0 717.0,318.0" fill="#d9b45f"/>
+<polygon points="637.9,443.9 386.1,443.9 386.1,192.1 637.9,192.1" fill="#0d4a37"/><polygon points="512.0,496.0 334.0,318.0 512.0,140.0 690.0,318.0" fill="#0d4a37"/>
+<polygon points="625.1,431.1 398.9,431.1 398.9,204.9 625.1,204.9" fill="none" stroke="#d9b45f" stroke-width="5"/><polygon points="512.0,478.0 352.0,318.0 512.0,158.0 672.0,318.0" fill="none" stroke="#d9b45f" stroke-width="5"/>
+<text x="512" y="388" text-anchor="middle" font-family="Reem Kufi" font-weight="700" font-size="190" fill="#fbf3df">١٠</text>
+</g></g><text x="700" y="285" text-anchor="middle" font-family="Amiri" font-weight="700" font-size="100" fill="#0d4a37">مصحف جامع القراءات العشر</text><text x="700" y="422.5" text-anchor="middle" font-family="Aref Ruqaa" font-weight="700" font-size="110" fill="#b8903f">الميسَّر</text></svg>

@@ -1,6 +1,6 @@
 {
   "appId": "net.qiraat.ashr",
-  "appName": "القراءات العشر",
+  "appName": "جامع القراءات",
   "webDir": "src",
   "android": { "backgroundColor": "#f7f3ea" },
   "ios": { "backgroundColor": "#f7f3ea", "contentInset": "never" },

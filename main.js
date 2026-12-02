@@ -3,6 +3,8 @@ const { app, BrowserWindow, ipcMain, net, shell, Menu, dialog } = require('elect
 const { pathToFileURL } = require('url');
 const path = require('path');
 const fs = require('fs');
+// إبقاء بيانات المستخدم (الإعدادات والرسم) في مجلدها القديم رغم تغيير اسم التطبيق
+app.setPath('userData', path.join(app.getPath('appData'), 'القراءات العشر'));
 const { unzipSync, strFromU8 } = require('fflate');
 
 const API = 'https://api.quranpedia.net/v1';
@@ -275,7 +277,7 @@ ipcMain.handle('jam-url', (_e, s, a) => {
 function createWindow() {
   win = new BrowserWindow({
     width: 1280, height: 850, minWidth: 900, minHeight: 600,
-    title: 'القراءات العشر',
+    title: 'مصحف جامع القراءات العشر الميسر',
     backgroundColor: '#f7f3ea',
     icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: {

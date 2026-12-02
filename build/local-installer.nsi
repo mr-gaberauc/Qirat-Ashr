@@ -1,14 +1,14 @@
 Unicode true
 SetCompressor /SOLID lzma
 !include "MUI2.nsh"
-Name "القراءات العشر"
+Name "مصحف جامع القراءات العشر الميسر"
 OutFile "..\dist\QiraatAshr-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\QiraatAshr"
 RequestExecutionLevel user
 !define MUI_ICON "icon.ico"
 !define MUI_UNICON "icon.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\QiraatAshr.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "تشغيل القراءات العشر الآن"
+!define MUI_FINISHPAGE_RUN_TEXT "تشغيل مصحف جامع القراءات العشر الميسر الآن"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -16,10 +16,10 @@ RequestExecutionLevel user
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Arabic"
-VIProductVersion "2.4.0.0"
-VIAddVersionKey /LANG=${LANG_ARABIC} "ProductName" "القراءات العشر"
-VIAddVersionKey /LANG=${LANG_ARABIC} "FileDescription" "القراءات العشر - مثبت"
-VIAddVersionKey /LANG=${LANG_ARABIC} "FileVersion" "2.4.0"
+VIProductVersion "2.5.0.0"
+VIAddVersionKey /LANG=${LANG_ARABIC} "ProductName" "مصحف جامع القراءات العشر الميسر"
+VIAddVersionKey /LANG=${LANG_ARABIC} "FileDescription" "مصحف جامع القراءات العشر الميسر - مثبت"
+VIAddVersionKey /LANG=${LANG_ARABIC} "FileVersion" "2.5.0"
 VIAddVersionKey /LANG=${LANG_ARABIC} "LegalCopyright" ""
 
 Section "Install"
@@ -35,7 +35,7 @@ Section "Install"
     IntOp $0 $0 + 1
     IntCmp $0 8 killask killloop killask
   killask:
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "تطبيق القراءات العشر ما زال مفتوحًا. أغلقه (أو أعد تشغيل الجهاز) ثم اضغط إعادة المحاولة." IDRETRY killretry
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "تطبيق مصحف جامع القراءات العشر الميسر ما زال مفتوحًا. أغلقه (أو أعد تشغيل الجهاز) ثم اضغط إعادة المحاولة." IDRETRY killretry
     Abort
   killretry:
     StrCpy $0 0
@@ -44,19 +44,21 @@ Section "Install"
   SetOutPath "$INSTDIR"
   File /r "..\dist\win-unpacked\*.*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortCut "$DESKTOP\القراءات العشر.lnk" "$INSTDIR\QiraatAshr.exe" "" "$INSTDIR\QiraatAshr.exe" 0
-  CreateShortCut "$SMPROGRAMS\القراءات العشر.lnk" "$INSTDIR\QiraatAshr.exe" "" "$INSTDIR\QiraatAshr.exe" 0
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "DisplayName" "القراءات العشر"
+  Delete "$DESKTOP\القراءات العشر.lnk"
+  Delete "$SMPROGRAMS\القراءات العشر.lnk"
+  CreateShortCut "$DESKTOP\مصحف جامع القراءات العشر الميسر.lnk" "$INSTDIR\QiraatAshr.exe" "" "$INSTDIR\QiraatAshr.exe" 0
+  CreateShortCut "$SMPROGRAMS\مصحف جامع القراءات العشر الميسر.lnk" "$INSTDIR\QiraatAshr.exe" "" "$INSTDIR\QiraatAshr.exe" 0
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "DisplayName" "مصحف جامع القراءات العشر الميسر"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "DisplayIcon" "$INSTDIR\QiraatAshr.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "DisplayVersion" "2.4.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "DisplayVersion" "2.5.0"
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "NoModify" 1
 SectionEnd
 
 Section "Uninstall"
   nsExec::Exec 'taskkill /IM QiraatAshr.exe /F'
-  Delete "$DESKTOP\القراءات العشر.lnk"
-  Delete "$SMPROGRAMS\القراءات العشر.lnk"
+  Delete "$DESKTOP\مصحف جامع القراءات العشر الميسر.lnk"
+  Delete "$SMPROGRAMS\مصحف جامع القراءات العشر الميسر.lnk"
   RMDir /r "$INSTDIR"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr"
 SectionEnd
