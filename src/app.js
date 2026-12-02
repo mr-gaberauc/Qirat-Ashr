@@ -716,6 +716,7 @@
   const repeatN = () => Number($('repeat').value) || 1;
 
   async function playAyah(a, fresh = true) {
+    if (S.jamMode) return playJamAyah(a, fresh);
     const r = S.rec;
     if (!r) { setStatus('لا توجد تلاوة متاحة لهذه الرواية'); return; }
     if (fresh) S.repeatLeft = repeatN() - 1;
@@ -783,9 +784,15 @@
     if (!p) return;
     const prevSeg = p.seg;
     p.seg = null; // يمنع الاستدعاء المتكرر من timeupdate
+    if (p.jam && p.part + 1 < p.hs.length) { playJamAyah(p.ayah, false, p.part + 1); return; }
     if (S.repeatLeft > 0) { S.repeatLeft--; playAyah(p.ayah, false); return; }
     if (!$('autoNext').checked) { pause(); return; }
-    const n = p.ayah + 1;
+    let n = p.ayah + 1;
+    if (p.jam && S.allr && textKey() !== 'hafs') {
+      // لا نعيد آية حفص نفسها لو كانت مقسومة على آيتين في هذه الرواية
+      const last = Math.max(...p.hs);
+      while (n <= ayahCount() && Math.max(...hafsOf(S.allr, textKey(), S.surah, n)) <= last) n++;
+    }
     const max = p.mode === 'timed' ? Math.max(...p.list.map((x) => x.a)) : ayahCount();
     if (n <= max) {
       if (p.mode === 'timed') {
@@ -1003,6 +1010,64 @@
       setStatus('تعذّر تشغيل تسجيل الجمع — تأكد من الاتصال بالإنترنت');
       $('btnPlay').textContent = '▶'; syncFsPlay();
     }
+  }
+
+  // آيات حفص التي تقابل آية الرواية الحالية
+  async function hafsAyat(s, a) {
+    const key = textKey();
+    if (key === 'hafs') return [a];
+    return hafsOf(await getAllr(), key, s, a);
+  }
+  async function playJamAyah(a, fresh = true, part = 0) {
+    if (fresh) S.repeatLeft = repeatN() - 1;
+    const s = S.surah;
+    S.lastAyah = { s, a };
+    highlight(a);
+    S.playSeq = (S.playSeq || 0) + 1;
+    const token = S.playSeq;
+    S.playTok = token;
+    const hs = await hafsAyat(s, a);
+    const u = api.jamUrl ? await api.jamUrl(s, hs[part]) : null;
+    if (S.playTok !== token) return;
+    if (!u) {
+      const base = api.jamBase ? await api.jamBase() : '';
+      setStatus(base ? 'ملف هذه الآية غير موجود في مجلد الجمع — هشغّل الصفحة كاملة' : 'لسماع الآية وحدها بجمع العشر اختر مجلد ملفات الآيات من زر 📁 — هشغّل الصفحة كاملة الآن');
+      setTimeout(() => { if (S.playTok === token) playJam(); }, 1800);
+      return;
+    }
+    S.play = { surah: s, ayah: a, mode: 'verse', jam: true, hs, part };
+    try {
+      audio.src = u;
+      audio.playbackRate = Number($('speed').value);
+      await audio.play();
+      if (S.playTok !== token) return;
+      setStatus('جمع القراءات العشر — سورة ' + S.surahNames[s - 1] + ' — آية ' + toAr(a) + (hs.length > 1 ? ' (' + toAr(part + 1) + '/' + toAr(hs.length) + ')' : '') + ' — الشيخ ' + JAM.name);
+      $('btnPlay').textContent = '❚❚';
+    } catch (e) {
+      if (S.playTok !== token) return;
+      setStatus('تعذّر تشغيل ملف الآية');
+      $('btnPlay').textContent = '▶';
+    }
+  }
+  function setJamMode(on) {
+    S.jamMode = on;
+    store.set('jamMode', on);
+    $('btnJam').classList.toggle('on', on);
+    $('fsJam').classList.toggle('on', on);
+    $('btnJam').textContent = on ? 'جمع العشر ✓' : 'جمع العشر';
+    $('fsJam').textContent = $('btnJam').textContent;
+  }
+  async function updateJamDir() {
+    const b = api.jamBase ? await api.jamBase() : '';
+    $('jamDir').classList.toggle('on', !!b);
+    $('jamDir').title = b ? 'مجلد آيات جمع العشر: ' + b + ' — اضغط للتغيير' : 'اختر مجلد ملفات آيات جمع العشر (الختمة الزاهرة للشيخ طه الفهد) لسماع كل آية وحدها';
+  }
+  async function pickJamDir() {
+    if (!api.jamPick) { setStatus('اختيار المجلد غير متاح في هذه النسخة'); return; }
+    const r = await api.jamPick();
+    if (r.ok) { setStatus('تم: ملفات آيات جمع العشر جاهزة — اضغط على أي آية'); setJamMode(true); }
+    else if (r.error === 'notfound') setStatus('لم أجد ملفات الآيات (مثل S001A001.mp3) داخل هذا المجلد — اختر مجلد الشيخ طه الفهد');
+    updateJamDir();
   }
 
   /* ---------------- القلم والتظليل وملء الشاشة ---------------- */
@@ -1238,7 +1303,14 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' +
     $('scrim').onclick = closeMenu;
     $('surahList').addEventListener('click', () => setTimeout(closeMenu, 150));
     $('btnStop').onclick = () => { stopAudio(); setStatus('اضغط على أي آية لسماعها'); };
-    $('btnJam').onclick = () => playJam();
+    $('btnJam').onclick = () => {
+      setJamMode(!S.jamMode);
+      if (S.jamMode) setStatus('وضع جمع العشر: اضغط على أي آية لسماعها بجمع القراءات العشر');
+      else { stopAudio(); setStatus('اضغط على أي آية لسماعها'); }
+    };
+    $('jamDir').onclick = pickJamDir;
+    setJamMode(store.get('jamMode', false));
+    updateJamDir();
     $('btnNext').onclick = () => {
       if (S.play && S.play.mode === 'jam') { if (S.play.page < 604) playJam(S.play.page + 1); return; } const a = S.play && S.play.ayah ? S.play.ayah + 1 : 1; if (a <= ayahCount()) playAyah(a); };
     $('btnPrev').onclick = () => {

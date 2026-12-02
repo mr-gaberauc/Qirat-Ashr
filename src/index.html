@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="القراءات العشر">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src https: http: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:; script-src 'self'; worker-src 'self' blob:; connect-src 'self' https:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src https: http: blob: file:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:; script-src 'self'; worker-src 'self' blob:; connect-src 'self' https:">
 <title>القراءات العشر</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -72,7 +72,8 @@
         <button id="btnNext" class="icon-btn" title="الآية التالية">«</button>
         <button id="btnStop" class="icon-btn" title="إيقاف">■</button>
         <button id="btnAll" class="icon-btn all-btn" title="شغّل الآية المختارة بكل الروايات التي تخالف فيها حفصًا، رواية بعد رواية">كل الروايات</button>
-        <button id="btnJam" class="icon-btn all-btn" title="تلاوة بجمع القراءات العشر الصغرى للصفحة الحالية — الشيخ طه الفهد (الختمة الزاهرة)">جمع العشر</button>
+        <button id="btnJam" class="icon-btn all-btn" title="وضع جمع العشر: الضغط على أي آية يشغّلها بجمع القراءات العشر الصغرى — الشيخ طه الفهد (الختمة الزاهرة)">جمع العشر</button>
+        <button id="jamDir" class="icon-btn" title="مجلد آيات جمع العشر">📁</button>
       </div>
       <div class="pl-status">
         <div id="nowPlaying">اضغط على أي آية لسماعها</div>

@@ -8,5 +8,8 @@ contextBridge.exposeInMainWorld('api', {
   qiraatDump: (lens) => ipcRenderer.invoke('qiraat-dump', lens),
   ayahQiraat: (s, a) => ipcRenderer.invoke('ayah-qiraat', s, a),
   mushaf: (name) => ipcRenderer.invoke('mushaf', name),
+  jamPick: () => ipcRenderer.invoke('jam-pick'),
+  jamBase: () => ipcRenderer.invoke('jam-base'),
+  jamUrl: (s, a) => ipcRenderer.invoke('jam-url', s, a),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
 });

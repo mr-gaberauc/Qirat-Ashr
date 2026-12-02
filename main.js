@@ -1,5 +1,6 @@
 // القراءات العشر — العملية الرئيسية
-const { app, BrowserWindow, ipcMain, net, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, net, shell, Menu, dialog } = require('electron');
+const { pathToFileURL } = require('url');
 const path = require('path');
 const fs = require('fs');
 const { unzipSync, strFromU8 } = require('fflate');
@@ -229,6 +230,46 @@ ipcMain.handle('timing', async (_e, id, url) => {
 });
 
 ipcMain.handle('open-external', (_e, url) => shell.openExternal(url));
+
+/* ---- جمع القراءات العشر مقسمًا على الآيات (ملفات محلية: S001/S001A001.mp3) ---- */
+const p3 = (n) => String(n).padStart(3, '0');
+const jamCfg = () => path.join(app.getPath('userData'), 'jam.json');
+let jamBase = null;
+function readJam() {
+  if (jamBase !== null) return jamBase;
+  try { jamBase = JSON.parse(fs.readFileSync(jamCfg(), 'utf8')).base || ''; } catch { jamBase = ''; }
+  return jamBase;
+}
+// يبحث داخل المجلد المختار (حتى ٥ مستويات) عن مكان ملفات الآيات
+function findJamBase(dir, depth = 0) {
+  try {
+    if (fs.existsSync(path.join(dir, 'S001', 'S001A001.mp3')) || fs.existsSync(path.join(dir, 'S002', 'S002A001.mp3'))) return { base: dir, nested: true };
+    if (fs.existsSync(path.join(dir, 'S001A001.mp3')) || fs.existsSync(path.join(dir, 'S002A001.mp3'))) return { base: dir, nested: false };
+    if (depth >= 5) return null;
+    const subs = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory());
+    subs.sort((a, b) => (/taha|طه/i.test(b.name) ? 1 : 0) - (/taha|طه/i.test(a.name) ? 1 : 0));
+    for (const d of subs) { const r = findJamBase(path.join(dir, d.name), depth + 1); if (r) return r; }
+  } catch {}
+  return null;
+}
+ipcMain.handle('jam-pick', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'اختر مجلد آيات الختمة الزاهرة (طه الفهد)', properties: ['openDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true };
+  const f = findJamBase(r.filePaths[0]);
+  if (!f) return { ok: false, error: 'notfound' };
+  jamBase = f.base;
+  fs.writeFileSync(jamCfg(), JSON.stringify({ base: f.base }));
+  return { ok: true, base: f.base };
+});
+ipcMain.handle('jam-base', () => readJam());
+ipcMain.handle('jam-url', (_e, s, a) => {
+  const b = readJam();
+  if (!b) return null;
+  for (const f of [path.join(b, 'S' + p3(s), 'S' + p3(s) + 'A' + p3(a) + '.mp3'), path.join(b, 'S' + p3(s) + 'A' + p3(a) + '.mp3')]) {
+    if (fs.existsSync(f)) return pathToFileURL(f).href;
+  }
+  return null;
+});
 
 function createWindow() {
   win = new BrowserWindow({

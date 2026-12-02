@@ -63,8 +63,26 @@
     async qiraatDump() { return null; },
     async ayahQiraat() { return []; },
     async openExternal(url) { window.open(url, '_blank'); },
+    // في المتصفح: يختار المستخدم مجلد الآيات في كل جلسة
+    jamPick() {
+      return new Promise((res) => {
+        const inp = document.createElement('input');
+        inp.type = 'file'; inp.webkitdirectory = true; inp.multiple = true;
+        inp.onchange = () => {
+          const map = {};
+          for (const f of inp.files) { const m = /^S(\d{3})A(\d{3})\.mp3$/i.exec(f.name); if (m) map[Number(m[1]) + ':' + Number(m[2])] = f; }
+          if (!Object.keys(map).length) return res({ ok: false, error: 'notfound' });
+          jamFiles = map;
+          res({ ok: true, base: Object.keys(map).length + ' ملف' });
+        };
+        inp.click();
+      });
+    },
+    async jamBase() { return jamFiles ? 'مختار' : ''; },
+    async jamUrl(s, a) { const f = jamFiles && jamFiles[s + ':' + a]; return f ? URL.createObjectURL(f) : null; },
   };
 
+  let jamFiles = null;
   // تثبيت التطبيق للعمل من غير إنترنت (للنص) عند فتحه من رابط
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor) {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
