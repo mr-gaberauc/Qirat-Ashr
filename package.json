@@ -1,0 +1,72 @@
+{
+  "name": "qiraat-ashr",
+  "version": "2.1.1",
+  "description": "القراءات العشر للقرآن الكريم نصًا وتلاوة",
+  "main": "main.js",
+  "keywords": [],
+  "author": "Qiraat",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/cli": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/ios": "^7.6.11",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "resedit": "^3.1.1"
+  },
+  "dependencies": {
+    "fflate": "^0.8.3"
+  },
+  "productName": "القراءات العشر",
+  "build": {
+    "appId": "net.qiraat.ashr",
+    "productName": "القراءات العشر",
+    "executableName": "QiraatAshr",
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "build/icon.png",
+      "node_modules/fflate/**/*"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "ia32",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "القراءات العشر",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "artifactName": "QiraatAshr-Setup-${version}-${arch}.${ext}",
+      "language": "1025",
+      "installerLanguages": [
+        "ar_SA"
+      ]
+    },
+    "electronVersion": "45.5.0",
+    "afterPack": "build/afterPack.js"
+  },
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win",
+    "cap:sync": "cap sync"
+  }
+}

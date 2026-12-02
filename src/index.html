@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f6b52">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="القراءات العشر">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src https: http: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:; script-src 'self'; worker-src 'self' blob:; connect-src 'self' https:">
+<title>القراءات العشر</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <div id="scrim" class="scrim"></div>
+  <aside id="side">
+    <div class="brand">
+      <div class="brand-mark">۞</div>
+      <div>
+        <div class="brand-title">القراءات العشر</div>
+        <div class="brand-sub">نصٌّ وتلاوة لكل رواية</div>
+      </div>
+    </div>
+
+    <label class="lbl">القراءة</label>
+    <div id="qiraat" class="qiraat"></div>
+
+    <label class="lbl">الراوي</label>
+    <div id="ruwat" class="seg"></div>
+
+    <label class="lbl">الشيخ</label>
+    <select id="reciter"></select>
+    <div id="reciterInfo" class="hint"></div>
+
+    <label class="lbl">السورة</label>
+    <input id="surahSearch" type="search" placeholder="ابحث باسم السورة أو رقمها">
+    <div id="surahList" class="surah-list"></div>
+  </aside>
+
+  <main id="main">
+    <header id="top">
+      <button id="menuBtn" class="icon-btn menu-btn" title="القائمة">☰</button>
+      <button id="prevSurah" class="icon-btn" title="السورة السابقة">›</button>
+      <div class="top-title">
+        <div id="surahTitle">—</div>
+        <div id="riwayaTitle" class="top-sub"></div>
+      </div>
+      <button id="nextSurah" class="icon-btn" title="السورة التالية">‹</button>
+      <div class="top-tools">
+        <span id="pageBox" class="page-box hidden">صفحة <input id="pageNum" type="number" min="1" max="604" value="1"></span>
+        <button id="viewBtn" class="icon-btn view-btn" title="تبديل طريقة العرض">▤ عرض الصفحات</button>
+        <button id="fontDown" class="icon-btn" title="تصغير الخط">ا-</button>
+        <button id="fontUp" class="icon-btn" title="تكبير الخط">ا+</button>
+        <button id="theme" class="icon-btn" title="الوضع الليلي">☾</button>
+      </div>
+    </header>
+
+    <div id="notice" class="notice hidden"></div>
+
+    <section id="page">
+      <div id="mushaf"></div>
+    </section>
+
+    <footer id="player">
+      <div class="pl-btns">
+        <button id="btnPrev" class="icon-btn" title="الآية السابقة">»</button>
+        <button id="btnPlay" class="play-btn" title="تشغيل / إيقاف">▶</button>
+        <button id="btnNext" class="icon-btn" title="الآية التالية">«</button>
+        <button id="btnStop" class="icon-btn" title="إيقاف">■</button>
+        <button id="btnAll" class="icon-btn all-btn" title="شغّل الآية المختارة بكل الروايات التي تخالف فيها حفصًا، رواية بعد رواية">كل الروايات</button>
+      </div>
+      <div class="pl-status">
+        <div id="nowPlaying">اضغط على أي آية لسماعها</div>
+        <div class="bar"><div id="barFill"></div></div>
+      </div>
+      <div class="pl-opts">
+        <label><input type="checkbox" id="autoNext" checked> متابعة</label>
+        <label title="إظهار الخلاف عن حفص للروايات المعروضة بنص حفص"><input type="checkbox" id="showKhilaf" checked> الخلاف</label>
+        <label>تكرار
+          <select id="repeat"><option>1</option><option>2</option><option>3</option><option>5</option><option>7</option><option>10</option></select>
+        </label>
+        <label>السرعة
+          <select id="speed"><option value="0.75">0.75</option><option value="1" selected>1</option><option value="1.25">1.25</option><option value="1.5">1.5</option></select>
+        </label>
+      </div>
+    </footer>
+  </main>
+</div>
+<audio id="audio" preload="auto"></audio>
+<script src="lib/fflate.js"></script>
+<script src="platform-web.js"></script>
+<script src="qiraat.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
