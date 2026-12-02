@@ -838,6 +838,7 @@
   function stopAudio() {
     S.playTok = -1;
     S.multiTok = -1;
+    setGroupInfo('');
     audio.pause();
     S.play = null;
     highlight(null);
@@ -905,6 +906,15 @@
     } catch { return false; }
     return false; // تلاوة سورة كاملة بلا توقيت: لا يمكن عزل الآية
   }
+  // اسم مجموعة الرواة: القارئ كاملًا لو راوياه معًا، وإلا الراوي عن قارئه
+  function groupNames(members) {
+    const byQ = new Map();
+    for (const m of members) { if (!byQ.has(m.q)) byQ.set(m.q, []); byQ.get(m.q).push(m.rw); }
+    const out = [];
+    for (const [q, rws] of byQ) out.push(rws.length === q.ruwat.length ? q.name + ' (' + rws.map((r) => r.name).join(' و') + ')' : rws[0].name + ' عن ' + q.name.replace(/^أبو /, 'أبي '));
+    return out.join('، ');
+  }
+  function setGroupInfo(t) { const el = $('nowGroup'); el.textContent = t || ''; el.classList.toggle('hidden', !t); }
   async function playAllRiwayat() {
     const target = S.lastAyah || { s: S.surah, a: 1 };
     stopAudio();
@@ -912,46 +922,52 @@
     $('btnPlay').textContent = '❚❚';
     setStatus('جارِ تجهيز الروايات…');
     const allr = await getAllr();
+    if (!S.groups) S.groups = await api.text('groups');
     if (S.multiTok !== tok) return;
-    const curKey = textKey();
-    const hs = hafsOf(allr, curKey, target.s, target.a);
+    const hs = hafsOf(allr, textKey(), target.s, target.a);
+    const row = (S.groups[target.s - 1] || [])[hs[0] - 1] || '';
+    const byRawi = {};
+    for (const q of QIRAAT) for (const rw of q.ruwat) byRawi[rw.rawi] = { rw, q };
+    const ayatOf = (rw) => {
+      const key = rw.text || 'hafs';
+      if (key === 'hafs') return hs.slice();
+      const r = allr[key] && allr[key][target.s - 1];
+      const out = [];
+      for (const h of hs) for (const n of ((r && r[h - 1]) || '').split('|')[0].split(',').filter(Boolean).map(Number)) if (!out.includes(n)) out.push(n);
+      return out;
+    };
+    // كل قراءة مختلفة مرة واحدة، بترتيب القراء (تبدأ بقالون)، بصوت أول راوٍ في المجموعة له تلاوة متاحة
     const queue = [];
-    for (const q of QIRAAT) for (const rw of q.ruwat) {
-      if (rw.rawi === 10) continue; // حفص هو الأساس
-      const key = rw.text && !rw.hafsBased ? rw.text : (rw.text || 'hafs');
-      const row = allr[key] && allr[key][target.s - 1];
-      if (!row) continue;
-      let differs = false; const ays = [];
-      for (const h of hs) {
-        const x = row[h - 1] || '';
-        const [nums, f] = x.split('|');
-        if (f === '1') differs = true;
-        for (const n of nums.split(',').filter(Boolean).map(Number)) if (!ays.includes(n)) ays.push(n);
+    for (const part of row.split('|').filter(Boolean)) {
+      const members = part.split(',').map(Number).map((n) => byRawi[n]).filter(Boolean);
+      let rep = null;
+      for (const m of members) {
+        const ays = ayatOf(m.rw);
+        const rec = ays.length ? recFor(m.rw) : null;
+        if (rec) { rep = { ...m, rec, ays }; break; }
       }
-      if (!differs || !ays.length) continue;
-      queue.push({ rw, q, ays });
+      queue.push({ members, rep });
     }
     highlight(target.a);
-    // حفص أولًا للمقارنة، ثم الروايات المخالفة له
-    if (queue.length) {
-      for (const q of QIRAAT) for (const rw of q.ruwat) if (rw.rawi === 10) queue.unshift({ rw, q, ays: hs.slice(), base: true });
-    }
-    if (!queue.length) { setStatus('هذه الآية لا خلاف فيها عن حفص في الروايات العشرين'); $('btnPlay').textContent = '▶'; return; }
-    let played = 0, skipped = [];
+    if (!queue.length) { setStatus('لا توجد بيانات لهذه الآية'); $('btnPlay').textContent = '▶'; return; }
+    const skipped = [];
+    let played = 0;
     for (let i = 0; i < queue.length; i++) {
       if (S.multiTok !== tok) return;
-      const { rw, q, ays } = queue[i];
-      const rec = recFor(rw);
-      if (!rec) { skipped.push(rw.name); continue; }
-      setStatus('(' + toAr(i + 1) + '/' + toAr(queue.length) + ') ' + (queue[i].base ? 'للمقارنة: ' : '') + 'رواية ' + rw.name + ' — قراءة ' + q.name + ' — الشيخ ' + cleanName(rec).split(' — ')[0]);
+      const { members, rep } = queue[i];
+      const names = groupNames(members);
+      if (!rep) { skipped.push(names); continue; }
+      setStatus('(' + toAr(i + 1) + '/' + toAr(queue.length) + ') رواية ' + rep.rw.name + ' — الشيخ ' + cleanName(rep.rec).split(' — ')[0]);
+      setGroupInfo((members.length > 1 ? 'يقرأ بهذا الوجه: ' : 'ينفرد بهذا الوجه: ') + names);
       let ok = false;
-      for (const a of ays) { if (await playClip(rec, target.s, a, tok)) ok = true; if (S.multiTok !== tok) return; }
-      if (ok) { if (!queue[i].base) played++; } else skipped.push(rw.name);
+      for (const a of rep.ays) { if (await playClip(rep.rec, target.s, a, tok)) ok = true; if (S.multiTok !== tok) return; }
+      if (ok) played++; else skipped.push(names);
     }
     if (S.multiTok !== tok) return;
     S.multiTok = -1;
     $('btnPlay').textContent = '▶';
-    setStatus('انتهى: ' + toAr(played) + ' رواية تخالف حفصًا في هذه الآية' + (skipped.length ? ' (تعذّر تشغيل: ' + skipped.join('، ') + ')' : ''));
+    setGroupInfo('');
+    setStatus(queue.length === 1 ? 'هذه الآية يقرؤها الرواة العشرون بوجه واحد' : 'انتهى: ' + toAr(played) + ' أوجه مختلفة في هذه الآية' + (skipped.length ? ' (تعذّر تشغيل: ' + skipped.join(' / ') + ')' : ''));
   }
 
   /* ---------------- جمع القراءات العشر (صفحة صفحة) ---------------- */
