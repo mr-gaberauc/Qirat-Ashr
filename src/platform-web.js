@@ -79,7 +79,12 @@
       });
     },
     async jamBase() { return jamFiles ? 'مختار' : ''; },
-    async jamUrl(s, a) { const f = jamFiles && jamFiles[s + ':' + a]; return f ? URL.createObjectURL(f) : null; },
+    async jamUrl(s, a) {
+      const f = jamFiles && jamFiles[s + ':' + a];
+      if (f) return URL.createObjectURL(f);
+      const p = (n) => String(n).padStart(3, '0');
+      return 'https://sound.quraat.info/Taha/S' + p(s) + '/S' + p(s) + 'A' + p(a) + '.mp3';
+    },
   };
 
   let jamFiles = null;

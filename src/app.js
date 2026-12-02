@@ -1030,8 +1030,7 @@
     const u = api.jamUrl ? await api.jamUrl(s, hs[part]) : null;
     if (S.playTok !== token) return;
     if (!u) {
-      const base = api.jamBase ? await api.jamBase() : '';
-      setStatus(base ? 'ملف هذه الآية غير موجود في مجلد الجمع — هشغّل الصفحة كاملة' : 'لسماع الآية وحدها بجمع العشر اختر مجلد ملفات الآيات من زر 📁 — هشغّل الصفحة كاملة الآن');
+      setStatus('ملف هذه الآية غير متاح — هشغّل الصفحة كاملة');
       setTimeout(() => { if (S.playTok === token) playJam(); }, 1800);
       return;
     }
@@ -1045,7 +1044,7 @@
       $('btnPlay').textContent = '❚❚';
     } catch (e) {
       if (S.playTok !== token) return;
-      setStatus('تعذّر تشغيل ملف الآية');
+      setStatus('تعذّر تشغيل الآية بجمع العشر — تأكد من الاتصال بالإنترنت');
       $('btnPlay').textContent = '▶';
     }
   }
@@ -1060,7 +1059,7 @@
   async function updateJamDir() {
     const b = api.jamBase ? await api.jamBase() : '';
     $('jamDir').classList.toggle('on', !!b);
-    $('jamDir').title = b ? 'مجلد آيات جمع العشر: ' + b + ' — اضغط للتغيير' : 'اختر مجلد ملفات آيات جمع العشر (الختمة الزاهرة للشيخ طه الفهد) لسماع كل آية وحدها';
+    $('jamDir').title = b ? 'مجلد آيات جمع العشر: ' + b + ' — اضغط للتغيير' : 'اختياري للتشغيل بدون إنترنت: اختر مجلد ملفات آيات الختمة الزاهرة بعد تحميلها — بدونه تُشغَّل الآيات من الإنترنت';
   }
   async function pickJamDir() {
     if (!api.jamPick) { setStatus('اختيار المجلد غير متاح في هذه النسخة'); return; }

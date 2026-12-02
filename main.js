@@ -263,12 +263,13 @@ ipcMain.handle('jam-pick', async () => {
 });
 ipcMain.handle('jam-base', () => readJam());
 ipcMain.handle('jam-url', (_e, s, a) => {
+  const online = 'https://sound.quraat.info/Taha/S' + p3(s) + '/S' + p3(s) + 'A' + p3(a) + '.mp3';
   const b = readJam();
-  if (!b) return null;
+  if (!b) return online;
   for (const f of [path.join(b, 'S' + p3(s), 'S' + p3(s) + 'A' + p3(a) + '.mp3'), path.join(b, 'S' + p3(s) + 'A' + p3(a) + '.mp3')]) {
     if (fs.existsSync(f)) return pathToFileURL(f).href;
   }
-  return null;
+  return online;
 });
 
 function createWindow() {
