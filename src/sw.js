@@ -1,5 +1,5 @@
 // يحفظ ملفات التطبيق والنصوص بعد أول فتح، فيعمل النص من غير إنترنت
-const CACHE = 'qiraat-v1';
+const CACHE = 'qiraat-v2';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'qiraat.js', 'platform-web.js', 'lib/fflate.js', 'manifest.json',
   'data/surahs.json', 'data/allr.json', 'fonts/hafs.woff2', 'fonts/shouba.woff2', 'icons/icon-192.png', 'icons/icon-512.png'];
 

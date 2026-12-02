@@ -275,3 +275,49 @@ body.dark .kimg { filter: invert(1) hue-rotate(180deg) brightness(1.1); }
   .kpop { max-height: 50vh; }
 }
 .pl-opts label:has(#showKhilaf) { display: none; }
+
+/* ---------- القلم والتظليل ---------- */
+#mushaf { position: relative; }
+#inkCanvas { position: absolute; top: 0; left: 0; z-index: 5; pointer-events: none; touch-action: none; mix-blend-mode: multiply; }
+body.dark #inkCanvas { mix-blend-mode: screen; }
+body.ink-drawing #page { user-select: none; -webkit-user-select: none; }
+body.ink-locked .ayah { cursor: default; }
+body.ink-locked .ayah:hover { background: transparent; }
+body.ink-locked .ayah.playing { background: var(--hl-play); }
+.icon-btn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.ink-bar {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: 82px; z-index: 30;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center;
+  max-width: 96vw; padding: 7px 10px; border-radius: 14px;
+  background: var(--side); border: 1px solid var(--line); box-shadow: 0 6px 24px rgba(0,0,0,.18);
+}
+.ink-grp { display: flex; align-items: center; gap: 4px; padding: 0 4px; border-left: 1px solid var(--line); }
+.ink-grp:last-child { border-left: none; }
+.ink-bar button {
+  min-width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--line);
+  background: var(--paper); color: var(--ink); cursor: pointer; font-size: 17px; padding: 0 7px;
+}
+.ink-bar button.txt { font-size: 13px; font-weight: 600; }
+.ink-bar button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.ink-bar .sw { min-width: 26px; width: 26px; height: 26px; border-radius: 50%; padding: 0; border: 2px solid transparent; }
+.ink-bar .sw.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--paper) inset; }
+.lock-btn { font-size: 13px !important; font-weight: 600; }
+.lock-btn.on { background: #b3261e !important; border-color: #b3261e !important; color: #fff !important; }
+.fs-page { min-width: 34px; text-align: center; font-weight: 700; }
+.fs-only { display: none; }
+body.present .fs-only { display: flex; }
+
+/* ---------- ملء الشاشة ---------- */
+body.present #side, body.present #top, body.present #notice, body.present #player, body.present .scrim { display: none !important; }
+body.present #page { padding: 10px 10px 90px; }
+body.present #mushaf.page-mode { max-width: min(1100px, 100%); min-height: calc(100vh - 110px); }
+body.present .ink-bar { bottom: calc(10px + env(safe-area-inset-bottom)); }
+@media (max-width: 820px) {
+  .ink-bar { bottom: calc(150px + env(safe-area-inset-bottom)); gap: 4px; padding: 5px 6px; }
+  .ink-bar button { min-width: 32px; height: 32px; font-size: 15px; }
+  .ink-grp { padding: 0 2px; }
+  #inkBtn { font-size: 13px; }
+}
+body.ink-open #page { padding-bottom: 120px; }
+@media (max-width: 820px) { body.ink-open #page { padding-bottom: 150px; } }
+#mushaf.page-mode { max-width: none; }
