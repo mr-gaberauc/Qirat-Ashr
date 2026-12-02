@@ -1,4 +1,4 @@
-# يبني التطبيق تلقائيًا: ويندوز (64 و32 بت وARM)، أندرويد (APK للواتس وAAB لبلاي ستور)، ونسخة الويب على GitHub Pages
+# يبني التطبيق تلقائيًا: ويندوز (64 بت وARM)، أندرويد (APK للواتس وAAB لبلاي ستور)، ونسخة الويب على GitHub Pages
 name: build
 
 on:
@@ -37,7 +37,6 @@ jobs:
         with: { node-version: 22, cache: npm }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
-      - uses: android-actions/setup-android@v3
       - run: npm ci
       - run: npx cap sync android
       - name: مفتاح التوقيع (اختياري، مطلوب لبلاي ستور)
@@ -91,6 +90,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+        continue-on-error: true
       - uses: actions/upload-pages-artifact@v3
         with: { path: src }
       - id: deploy
