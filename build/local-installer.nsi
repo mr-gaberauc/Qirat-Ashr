@@ -16,10 +16,10 @@ RequestExecutionLevel user
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Arabic"
-VIProductVersion "2.5.0.0"
+VIProductVersion "2.6.0.0"
 VIAddVersionKey /LANG=${LANG_ARABIC} "ProductName" "مصحف جامع القراءات العشر الميسر"
 VIAddVersionKey /LANG=${LANG_ARABIC} "FileDescription" "مصحف جامع القراءات العشر الميسر - مثبت"
-VIAddVersionKey /LANG=${LANG_ARABIC} "FileVersion" "2.5.0"
+VIAddVersionKey /LANG=${LANG_ARABIC} "FileVersion" "2.6.0"
 VIAddVersionKey /LANG=${LANG_ARABIC} "LegalCopyright" ""
 
 Section "Install"
@@ -51,7 +51,7 @@ Section "Install"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "DisplayName" "مصحف جامع القراءات العشر الميسر"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "DisplayIcon" "$INSTDIR\QiraatAshr.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "DisplayVersion" "2.5.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "DisplayVersion" "2.6.0"
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "NoModify" 1
 SectionEnd
 

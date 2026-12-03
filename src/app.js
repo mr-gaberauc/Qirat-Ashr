@@ -76,17 +76,53 @@
     const box = $('qiraat');
     box.innerHTML = '';
     QIRAAT.forEach((q, i) => {
+      const card = document.createElement('div');
+      card.className = 'qcard';
+      const nm = document.createElement('div');
+      nm.className = 'qname'; nm.textContent = q.name;
+      const rr = document.createElement('div');
+      rr.className = 'qruwat';
+      q.ruwat.forEach((rw, j) => {
+        const b = document.createElement('button');
+        b.textContent = rw.name;
+        b.onclick = () => { selectRawi(i, j); setTimeout(closeSheet, 180); };
+        rr.appendChild(b);
+      });
+      card.append(nm, rr);
+      box.appendChild(card);
+    });
+  }
+  const qShort = (q) => { const w = q.name.split(' '); return w.length > 1 && /^ال/.test(w[w.length - 1]) && w[w.length - 1] !== 'العاشر' ? w.slice(0, -1).join(' ') : q.name; };
+  const recShort = (r) => cleanName(r).split(' — ')[0].split(' (')[0];
+  function renderRecList() {
+    const box = $('recList'), sel = $('reciter');
+    box.innerHTML = '';
+    [...sel.options].forEach((o) => {
+      const r = S.recitations.find((x) => String(x.id) === o.value);
       const b = document.createElement('button');
-      b.textContent = q.name;
-      b.onclick = () => selectRawi(i, 0);
+      b.className = 'rec-item' + (S.rec && String(S.rec.id) === o.value ? ' on' : '');
+      const parts = o.textContent.split(' · ');
+      b.innerHTML = '<span class="rb"></span><span></span>';
+      b.lastChild.textContent = parts[0];
+      if (parts[1]) { const sm = document.createElement('small'); sm.textContent = 'تلاوة ' + parts[1]; b.lastChild.appendChild(sm); }
+      if (!r) { b.disabled = true; } else b.onclick = () => { sel.value = o.value; sel.dispatchEvent(new Event('change')); setTimeout(closeSheet, 180); };
       box.appendChild(b);
     });
   }
+  function openSheet(sec) {
+    document.body.classList.add('menu-open');
+    const el = sec && $(sec);
+    if (el) setTimeout(() => el.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60);
+  }
+  function closeSheet() { document.body.classList.remove('menu-open'); }
 
   function selectRawi(qi, ri, first) {
     S.q = qi; S.r = ri;
     store.set('q', qi); store.set('r', ri);
-    [...$('qiraat').children].forEach((b, i) => b.classList.toggle('on', i === qi));
+    [...$('qiraat').children].forEach((c, i) => {
+      c.classList.toggle('on', i === qi);
+      [...c.querySelectorAll('.qruwat button')].forEach((b, j) => b.classList.toggle('on', i === qi && j === ri));
+    });
     const seg = $('ruwat');
     seg.innerHTML = '';
     QIRAAT[qi].ruwat.forEach((rw, i) => {
@@ -149,6 +185,7 @@
       sel.innerHTML = '<option>لا توجد تلاوات متاحة</option>';
       S.rec = null;
       if (S.recitations.length) $('reciterInfo').innerHTML = '<span class="tag warn">غير متاح</span> لا توجد تلاوة لهذه الرواية حاليًا.';
+      renderRecList(); updateTitles();
       return;
     }
     const kinds = { verse: 'بالآية', timed: 'بالسورة', surah: 'سورة كاملة' };
@@ -174,6 +211,7 @@
       surah: '<span class="tag warn">سورة كاملة بدون توقيت</span> ستبدأ التلاوة من أول السورة.',
     }[k];
     $('reciterInfo').innerHTML = info;
+    renderRecList();
     updateTitles();
   }
 
@@ -259,14 +297,14 @@
   }
 
   function setViewUI() {
-    $('viewBtn').textContent = S.view === 'page' ? '☰ عرض السورة' : '▤ عرض الصفحات';
+    $('viewBtnT').textContent = S.view === 'page' ? 'عرض السورة متصلة' : 'عرض الصفحات';
     $('pageBox').classList.toggle('hidden', S.view !== 'page');
   }
 
   function setView(v) {
     S.view = v;
     store.set('view', v);
-    $('viewBtn').textContent = v === 'page' ? '☰ عرض السورة' : '▤ عرض الصفحات';
+    $('viewBtnT').textContent = v === 'page' ? 'عرض السورة متصلة' : 'عرض الصفحات';
     $('pageBox').classList.toggle('hidden', v !== 'page');
     $('prevSurah').title = v === 'page' ? 'الصفحة السابقة' : 'السورة السابقة';
     $('nextSurah').title = v === 'page' ? 'الصفحة التالية' : 'السورة التالية';
@@ -285,9 +323,15 @@
   function updateTitles() {
     const rw = rawiObj();
     $('surahTitle').textContent = 'سورة ' + (S.surahNames[S.surah - 1] || '');
-    let sub = 'قراءة ' + QIRAAT[S.q].name + ' — رواية ' + rw.name + (S.rec ? ' — الشيخ ' + cleanName(S.rec).split(' — ')[0] : '');
-    if (S.view === 'page' && S.pageInfo) sub = 'صفحة ' + toAr(S.page) + ' · الجزء ' + toAr(S.pageInfo.jz) + ' — ' + sub;
+    let sub = '';
+    if (S.view === 'page' && S.pageInfo) sub = 'صفحة ' + toAr(S.page) + ' · الجزء ' + toAr(S.pageInfo.jz);
+    else {
+      const t = S.texts[textKey()] && S.texts[textKey()][S.surah - 1];
+      if (t) sub = toAr(t.length) + ' آية' + (t[0] && t[0][3] ? ' · الجزء ' + toAr(t[0][3]) : '');
+    }
     $('riwayaTitle').textContent = sub;
+    $('rwChipT').textContent = 'رواية ' + rw.name + ' عن ' + qShort(QIRAAT[S.q]);
+    $('recChipT').textContent = S.rec ? 'الشيخ ' + recShort(S.rec) : 'لا توجد تلاوة';
   }
 
   async function getText(key) {
@@ -839,6 +883,7 @@
     S.playTok = -1;
     S.multiTok = -1;
     setGroupInfo('');
+    $('allPanel').classList.add('hidden');
     audio.pause();
     S.play = null;
     highlight(null);
@@ -950,18 +995,43 @@
     }
     highlight(target.a);
     if (!queue.length) { setStatus('لا توجد بيانات لهذه الآية'); $('btnPlay').textContent = '▶'; return; }
+    const list = $('allList');
+    list.innerHTML = '';
+    const rowsEl = queue.map((it, i) => {
+      const d = document.createElement('div');
+      d.className = 'ap-row';
+      d.innerHTML = '<div class="ap-n"></div><div class="ap-names"></div>';
+      d.firstChild.textContent = toAr(i + 1);
+      d.lastChild.textContent = groupNames(it.members);
+      list.appendChild(d);
+      return d;
+    });
+    const setRow = (i, st, note) => {
+      const d = rowsEl[i];
+      d.className = 'ap-row ' + st;
+      if (st === 'done') d.firstChild.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>';
+      const sm = d.lastChild.querySelector('small');
+      if (sm) sm.remove();
+      if (note) { const x = document.createElement('small'); x.textContent = note; d.lastChild.appendChild(x); }
+    };
+    $('apTitle').textContent = 'كل الروايات · الآية ' + toAr(target.a);
+    $('apSub').textContent = queue.length === 1 ? 'يقرؤها الرواة العشرون بوجه واحد' : toAr(queue.length) + ' أوجه مختلفة · كل وجه يُقرأ مرة واحدة';
+    $('apBar').style.width = '0';
+    $('allPanel').classList.remove('hidden');
     const skipped = [];
     let played = 0;
     for (let i = 0; i < queue.length; i++) {
       if (S.multiTok !== tok) return;
       const { members, rep } = queue[i];
       const names = groupNames(members);
-      if (!rep) { skipped.push(names); continue; }
+      if (!rep) { skipped.push(names); setRow(i, 'skip', 'لا توجد تلاوة متاحة'); continue; }
+      setRow(i, 'now', 'يُقرأ الآن بصوت الشيخ ' + recShort(rep.rec));
+      rowsEl[i].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       setStatus('(' + toAr(i + 1) + '/' + toAr(queue.length) + ') رواية ' + rep.rw.name + ' — الشيخ ' + cleanName(rep.rec).split(' — ')[0]);
-      setGroupInfo((members.length > 1 ? 'يقرأ بهذا الوجه: ' : 'ينفرد بهذا الوجه: ') + names);
       let ok = false;
       for (const a of rep.ays) { if (await playClip(rep.rec, target.s, a, tok)) ok = true; if (S.multiTok !== tok) return; }
-      if (ok) played++; else skipped.push(names);
+      if (ok) { played++; setRow(i, 'done'); } else { skipped.push(names); setRow(i, 'skip', 'تعذّر التشغيل'); }
+      $('apBar').style.width = ((i + 1) / queue.length) * 100 + '%';
     }
     if (S.multiTok !== tok) return;
     S.multiTok = -1;
@@ -1067,10 +1137,12 @@
   function setJamMode(on) {
     S.jamMode = on;
     store.set('jamMode', on);
-    $('btnJam').classList.toggle('on', on);
-    $('fsJam').classList.toggle('on', on);
-    $('btnJam').textContent = on ? 'جمع العشر ✓' : 'جمع العشر';
-    $('fsJam').textContent = $('btnJam').textContent;
+  }
+  function setMode(m) {
+    S.mode = m;
+    store.set('mode', m);
+    setJamMode(m === 'jam');
+    [['modeOne', 'one'], ['btnAll', 'all'], ['btnJam', 'jam']].forEach(([id, k]) => { $(id).classList.toggle('on', m === k); $(id).setAttribute('aria-selected', m === k); });
   }
   async function updateJamDir() {
     const b = api.jamBase ? await api.jamBase() : '';
@@ -1104,10 +1176,17 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' +
     const W0 = avail >= 640 ? 760 : 380;
     S.pageW0 = W0;
     m.style.width = W0 + 'px';
-    const z = Math.max(0.5, Math.min(avail / W0, document.body.classList.contains('present') ? 2.2 : 1.6));
+    // ملاءمة الصفحة لارتفاع الشاشة: نصغّرها حتى ٢٠٪ لتظهر كاملة بلا تمرير، وإلا تُمرَّر
+    const zw = Math.min(avail / W0, document.body.classList.contains('present') ? 2.2 : 1.6);
+    m.style.zoom = 1; m.style.minHeight = '';
+    const cv = $('inkCanvas'); if (cv) cv.style.height = '0px';
+    const natH = m.scrollHeight;
+    const availH = pg.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 4;
+    const z = W0 < 760 ? zw : Math.max(0.5, Math.min(zw, natH > 0 ? Math.max(availH / natH, zw * 0.8) : zw));
     m.style.zoom = z;
     m.style.minHeight = Math.max(0, (pg.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / z - 4) + 'px';
-    if (S.pageZoom !== z) { S.pageZoom = z; inkSize(); }
+    if (S.pageZoom !== z) S.pageZoom = z;
+    inkSize();
   }
   function inkAttach() {
     const m = $('mushaf');
@@ -1206,12 +1285,12 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' +
     document.querySelectorAll('#inkBar [data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === INK.tool));
     const lb = $('lockBtn');
     lb.classList.toggle('on', INK.locked);
-    lb.textContent = INK.locked ? '🔒 القراءة متوقفة' : '🔓 القراءة تعمل';
+    $('lockT').textContent = INK.locked ? 'موقوفة' : 'تعمل';
     lb.title = INK.locked ? 'الضغط على الآيات لا يشغّل القارئ — اضغط لإعادة التشغيل باللمس' : 'الضغط على أي آية يشغّلها — اضغط لإيقاف ذلك أثناء الشرح';
-    const sw = $('inkColors');
-    const kind = INK.tool === 'hl' ? 'hl' : INK.tool === 'pen' ? 'pen' : null;
-    sw.classList.toggle('hidden', !kind);
-    if (kind) sw.innerHTML = INK_COLORS[kind].map((col) => '<button class="sw' + (INK.color[kind] === col ? ' on' : '') + '" data-col="' + col + '" style="background:' + col + '" title="اللون"></button>').join('');
+    const kind = INK.tool === 'pen' ? 'pen' : 'hl';
+    $('inkDot').style.background = INK.color[kind];
+    $('inkColors').innerHTML = INK_COLORS[kind].map((col) => '<button class="sw' + (INK.color[kind] === col ? ' on' : '') + '" data-col="' + col + '" style="background:' + col + '" aria-label="اللون"></button>').join('')
+      + '<button id="inkClear" class="ib" aria-label="مسح كل الرسم في هذه الصفحة" title="مسح كل الرسم في هذه الصفحة"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>';
   }
   function setTool(t) {
     INK.tool = t;
@@ -1219,17 +1298,17 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' +
     inkMode();
   }
   function showInkBar() {
-    const on = INK.open || document.body.classList.contains('present');
+    const on = document.body.classList.contains('present');
     $('inkBar').classList.toggle('hidden', !on);
-    document.body.classList.toggle('ink-open', on);
-    $('inkBtn').classList.toggle('on', INK.open);
+    if (!on) $('inkColors').classList.add('hidden');
     if (!on && INK.tool !== 'hand') { INK.tool = 'hand'; inkMode(); }
-    $('fsPage').textContent = S.view === 'page' ? toAr(S.page) : '';
   }
   function syncFsPlay() { const b = $('fsPlay'); if (b) b.textContent = $('btnPlay').textContent; }
   function setPresent(on) {
     document.body.classList.toggle('present', on);
     if (on) {
+      document.body.classList.remove('immersive');
+      closePops();
       if (S.view !== 'page') setView('page');
       const el = document.documentElement;
       if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(() => {});
@@ -1238,7 +1317,7 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' +
     setTimeout(() => { fitPage(); inkAttach(); }, 350);
   }
   function bindInk() {
-    $('inkBtn').onclick = () => { INK.open = !INK.open; if (INK.open && S.view !== 'page') setView('page'); showInkBar(); };
+    $('inkBtn').onclick = () => { setPresent(true); setTool('pen'); };
     $('fsBtn').onclick = () => setPresent(!document.body.classList.contains('present'));
     $('fsExit').onclick = () => setPresent(false);
     document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && document.body.classList.contains('present')) setPresent(false); });
@@ -1246,18 +1325,19 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' +
       const t = e.target.closest('[data-tool]');
       if (t) { setTool(t.dataset.tool); return; }
       const sw = e.target.closest('[data-col]');
-      if (sw) { const k = INK.tool === 'hl' ? 'hl' : 'pen'; INK.color[k] = sw.dataset.col; store.set(k === 'hl' ? 'inkHl' : 'inkPen', sw.dataset.col); inkMode(); }
+      if (sw) {
+        const k = INK.tool === 'pen' ? 'pen' : 'hl';
+        INK.color[k] = sw.dataset.col; store.set(k === 'hl' ? 'inkHl' : 'inkPen', sw.dataset.col);
+        if (INK.tool !== k) setTool(k); else inkMode();
+        $('inkColors').classList.add('hidden');
+        return;
+      }
+      if (e.target.closest('#inkClear')) { if (INK.strokes.length) { INK.strokes = []; inkSave(); inkDraw(); } $('inkColors').classList.add('hidden'); return; }
+      if (e.target.closest('#inkColorBtn')) { $('inkColors').classList.toggle('hidden'); }
     });
     $('lockBtn').onclick = () => { INK.locked = !INK.locked; store.set('locked', INK.locked); if (!INK.locked && INK.tool !== 'hand') INK.tool = 'hand'; inkMode(); };
     $('inkUndo').onclick = () => { INK.strokes.pop(); inkSave(); inkDraw(); };
-    $('inkClear').onclick = () => { if (!INK.strokes.length) return; INK.strokes = []; inkSave(); inkDraw(); };
-    $('fsPrev').onclick = () => $('prevSurah').click();
-    $('fsNext').onclick = () => $('nextSurah').click();
     $('fsPlay').onclick = () => { $('btnPlay').click(); syncFsPlay(); };
-    $('fsJam').onclick = () => $('btnJam').click();
-    $('fsStop').onclick = () => { $('btnStop').click(); syncFsPlay(); };
-    $('fsBig').onclick = () => $('fontUp').click();
-    $('fsSmall').onclick = () => $('fontDown').click();
     let rz = null;
     window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { const k = INK.key; fitPage(); if (inkKey() !== k) inkAttach(); else inkSize(); }, 200); });
     new MutationObserver(syncFsPlay).observe($('btnPlay'), { childList: true, characterData: true, subtree: true });
@@ -1278,14 +1358,27 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' +
     $('theme').textContent = dark ? '☀' : '☾';
   }
 
+  function closePops() {
+    let any = false;
+    document.querySelectorAll('.pop:not(.hidden)').forEach((p) => { p.classList.add('hidden'); any = true; });
+    $('setBtn').classList.remove('on');
+    return any;
+  }
   function bindUI() {
     $('mushaf').addEventListener('click', (e) => {
+      if (INK.tool !== 'hand') return;
+      if (closePops()) return;
       const el = e.target.closest('.ayah');
-      if (!el || INK.locked || INK.tool !== 'hand') return;
+      if (!el) {
+        // لمسة خارج الآيات: إخفاء الأزرار وإظهارها (وضع القراءة)
+        if (!document.body.classList.contains('present') && !e.target.closest('button,a,input,select,img.kimg')) { document.body.classList.toggle('immersive'); setTimeout(fitPage, 50); }
+        return;
+      }
+      if (INK.locked) return;
       const sn = Number(el.dataset.s);
       if (sn !== S.surah) { S.surah = sn; store.set('surah', sn); markSurahList(); updateTitles(); }
       S.lastAyah = { s: sn, a: Number(el.dataset.a) };
-      playAyah(Number(el.dataset.a));
+      if (S.mode === 'all') playAllRiwayat(); else playAyah(Number(el.dataset.a));
     });
     $('reciter').onchange = () => {
       const r = S.recitations.find((x) => String(x.id) === $('reciter').value);
@@ -1310,21 +1403,38 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' +
       if (S.multiTok > 0) { if (audio.paused) { audio.play(); $('btnPlay').textContent = '❚❚'; } else { audio.pause(); $('btnPlay').textContent = '▶'; } return; }
       if (S.play && audio.paused && audio.src) { audio.play(); $('btnPlay').textContent = '❚❚'; }
       else if (S.play && !audio.paused) pause();
-      else playAyah(1);
+      else if (S.mode === 'all') playAllRiwayat();
+      else playAyah(S.lastAyah && S.lastAyah.s === S.surah ? S.lastAyah.a : 1);
     };
-    $('btnAll').onclick = () => playAllRiwayat();
-    const closeMenu = () => document.body.classList.remove('menu-open');
-    $('menuBtn').onclick = () => document.body.classList.toggle('menu-open');
-    $('scrim').onclick = closeMenu;
-    $('surahList').addEventListener('click', () => setTimeout(closeMenu, 150));
+    $('modeOne').onclick = () => { if (S.mode !== 'one') { stopAudio(); setMode('one'); setStatus('اضغط على أي آية لسماعها'); } };
+    $('btnAll').onclick = () => { if (S.mode !== 'all') { stopAudio(); setMode('all'); setStatus('كل الروايات: اضغط على أي آية لسماع أوجهها المختلفة'); } };
+    $('menuBtn').onclick = () => openSheet('lblSurah');
+    $('rwChip').onclick = () => openSheet('lblRiwaya');
+    $('recChip').onclick = () => openSheet('lblRec');
+    $('sideClose').onclick = closeSheet;
+    $('scrim').onclick = closeSheet;
+    $('surahList').addEventListener('click', () => setTimeout(closeSheet, 150));
+    $('apClose').onclick = () => { stopAudio(); setStatus('اضغط على أي آية لسماعها'); };
+    $('moreBtn').onclick = (e) => { e.stopPropagation(); const h = $('moreMenu').classList.contains('hidden'); closePops(); $('moreMenu').classList.toggle('hidden', !h); };
+    $('setBtn').onclick = (e) => { e.stopPropagation(); const h = $('plSettings').classList.contains('hidden'); closePops(); $('plSettings').classList.toggle('hidden', !h); $('setBtn').classList.toggle('on', h); };
+    document.addEventListener('click', (e) => { if (!e.target.closest('.pop, #moreBtn, #setBtn, #inkColorBtn')) closePops(); });
+    $('viewBtn').addEventListener('click', () => setTimeout(closePops, 100));
+    $('fsBtn').addEventListener('click', () => setTimeout(closePops, 100));
+    // السحب لتقليب الصفحات (الصفحة التالية بالسحب من الشمال لليمين كالمصحف)
+    let tx = null;
+    $('page').addEventListener('touchstart', (e) => { tx = e.touches.length === 1 && INK.tool === 'hand' ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null; }, { passive: true });
+    $('page').addEventListener('touchend', (e) => {
+      if (!tx) return;
+      const t = e.changedTouches[0], dx = t.clientX - tx.x, dy = t.clientY - tx.y;
+      const ok = Math.abs(dx) > 70 && Math.abs(dy) < Math.abs(dx) * 0.5 && Date.now() - tx.t < 700;
+      tx = null;
+      if (!ok) return;
+      if (dx > 0) $('nextSurah').click(); else $('prevSurah').click();
+    }, { passive: true });
     $('btnStop').onclick = () => { stopAudio(); setStatus('اضغط على أي آية لسماعها'); };
-    $('btnJam').onclick = () => {
-      setJamMode(!S.jamMode);
-      if (S.jamMode) setStatus('وضع جمع العشر: اضغط على أي آية لسماعها بجمع القراءات العشر');
-      else { stopAudio(); setStatus('اضغط على أي آية لسماعها'); }
-    };
+    $('btnJam').onclick = () => { if (S.mode !== 'jam') { stopAudio(); setMode('jam'); setStatus('جمع العشر: اضغط على أي آية لسماعها بجمع القراءات العشر'); } };
     $('jamDir').onclick = pickJamDir;
-    setJamMode(store.get('jamMode', false));
+    setMode(store.get('mode', store.get('jamMode', false) ? 'jam' : 'one'));
     updateJamDir();
     $('btnNext').onclick = () => {
       if (S.play && S.play.mode === 'jam') { if (S.play.page < 604) playJam(S.play.page + 1); return; } const a = S.play && S.play.ayah ? S.play.ayah + 1 : 1; if (a <= ayahCount()) playAyah(a); };
@@ -1333,7 +1443,7 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' +
     $('speed').onchange = () => { audio.playbackRate = Number($('speed').value); };
     document.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
-      if (e.key === 'Escape' && document.body.classList.contains('present')) setPresent(false);
+      if (e.key === 'Escape') { if (closePops()) return; if (document.body.classList.contains('menu-open')) { closeSheet(); return; } if (document.body.classList.contains('present')) setPresent(false); else document.body.classList.remove('immersive'); }
       if (e.code === 'Space') { e.preventDefault(); $('btnPlay').click(); }
       if (e.key === 'PageDown') { e.preventDefault(); $('nextSurah').click(); }
       if (e.key === 'PageUp') { e.preventDefault(); $('prevSurah').click(); }

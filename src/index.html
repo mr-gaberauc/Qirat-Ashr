@@ -15,49 +15,54 @@
 <body>
 <div id="app">
   <div id="scrim" class="scrim"></div>
-  <aside id="side">
+  <aside id="side" aria-label="السور والروايات">
+    <div class="sheet-handle"></div>
     <div class="brand">
       <img class="brand-logo" src="icons/icon-192.png" alt="">
-      <div>
+      <div class="brand-text">
         <div class="brand-title">مصحف جامع القراءات العشر</div>
-        <div class="brand-sub">الميسَّر — نصٌّ وتلاوة لكل رواية</div>
+        <div class="brand-sub">الميسَّر</div>
       </div>
+      <button id="sideClose" class="round-btn sheet-only" aria-label="إغلاق"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
-
-    <label class="lbl">القراءة</label>
-    <div id="qiraat" class="qiraat"></div>
-
-    <label class="lbl">الراوي</label>
-    <div id="ruwat" class="seg"></div>
-
-    <label class="lbl">الشيخ</label>
-    <select id="reciter"></select>
-    <div id="reciterInfo" class="hint"></div>
-
-    <label class="lbl">السورة</label>
-    <input id="surahSearch" type="search" placeholder="ابحث باسم السورة أو رقمها">
-    <div id="surahList" class="surah-list"></div>
+    <div class="side-scroll">
+      <div class="lbl" id="lblRiwaya">اختر الرواية</div>
+      <div id="qiraat" class="qcards"></div>
+      <div id="ruwat" class="hidden"></div>
+      <div class="lbl" id="lblRec">الشيخ</div>
+      <div id="recList" class="rec-list"></div>
+      <select id="reciter" class="hidden" aria-hidden="true"></select>
+      <div id="reciterInfo" class="hint"></div>
+      <div class="lbl" id="lblSurah">السورة</div>
+      <input id="surahSearch" type="search" placeholder="ابحث باسم السورة أو رقمها">
+      <div id="surahList" class="surah-list"></div>
+    </div>
   </aside>
 
   <main id="main">
     <header id="top">
-      <button id="menuBtn" class="icon-btn menu-btn" title="القائمة">☰</button>
-      <button id="prevSurah" class="icon-btn" title="السورة السابقة">›</button>
-      <div class="top-title">
-        <div id="surahTitle">—</div>
-        <div id="riwayaTitle" class="top-sub"></div>
+      <div class="bar1">
+        <button id="menuBtn" class="tb-btn menu-btn" aria-label="السور والروايات" title="السور والروايات"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+        <button id="prevSurah" class="tb-btn wide-only" title="السابق"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <div class="top-title">
+          <div id="surahTitle">—</div>
+          <div id="riwayaTitle" class="top-sub"></div>
+        </div>
+        <button id="nextSurah" class="tb-btn wide-only" title="التالي"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <button id="moreBtn" class="tb-btn" aria-label="المزيد" title="الخط والوضع الليلي ونوع العرض"><svg viewBox="0 0 24 24" aria-hidden="true" class="fill"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button>
       </div>
-      <button id="nextSurah" class="icon-btn" title="السورة التالية">‹</button>
-      <div class="top-tools">
-        <span id="pageBox" class="page-box hidden">صفحة <input id="pageNum" type="number" min="1" max="604" value="1"></span>
-        <button id="viewBtn" class="icon-btn view-btn" title="تبديل طريقة العرض">▤ عرض الصفحات</button>
-        <button id="fontDown" class="icon-btn" title="تصغير الخط">ا-</button>
-        <button id="fontUp" class="icon-btn" title="تكبير الخط">ا+</button>
-        <button id="theme" class="icon-btn" title="الوضع الليلي">☾</button>
-        <button id="inkBtn" class="icon-btn" title="القلم والتظليل للشرح">✎ القلم</button>
-        <button id="fsBtn" class="icon-btn" title="عرض الصفحة بملء الشاشة">⛶</button>
+      <div class="chips">
+        <button id="rwChip" class="chip"><span id="rwChipT">الرواية</span><svg viewBox="0 0 24 24" aria-hidden="true" class="chev"><path d="M6 9l6 6 6-6"/></svg></button>
+        <button id="recChip" class="chip"><span id="recChipT">الشيخ</span><svg viewBox="0 0 24 24" aria-hidden="true" class="chev"><path d="M6 9l6 6 6-6"/></svg></button>
       </div>
     </header>
+    <div id="moreMenu" class="pop menu-pop hidden" role="menu">
+      <button id="viewBtn" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-1.5-5-2-8-1.5V19c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V4.5C17 4 14 4.5 12 6zM12 6v14.5"/></svg><span id="viewBtnT">عرض الصفحات</span></button>
+      <div id="pageBox" class="menu-item page-box hidden">اذهب إلى صفحة <input id="pageNum" type="number" min="1" max="604" value="1"></div>
+      <div class="menu-item menu-row"><span>حجم الخط</span><span class="grow"></span><button id="fontDown" class="mini-btn" aria-label="تصغير الخط">ا-</button><button id="fontUp" class="mini-btn" aria-label="تكبير الخط">ا+</button></div>
+      <button id="theme" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 119.5 4a6.5 6.5 0 0010.5 10.5z"/></svg><span>الوضع الليلي</span></button>
+      <button id="fsBtn" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>ملء الشاشة</span></button>
+    </div>
 
     <div id="notice" class="notice hidden"></div>
 
@@ -65,60 +70,55 @@
       <div id="mushaf"></div>
     </section>
 
+    <div id="allPanel" class="all-panel hidden" aria-label="كل الروايات">
+      <div class="ap-head">
+        <div class="ap-titles"><div id="apTitle" class="ap-title">كل الروايات</div><div id="apSub" class="ap-sub"></div></div>
+        <button id="apClose" class="round-btn" aria-label="إغلاق"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <div class="bar"><div id="apBar"></div></div>
+      <div id="allList" class="ap-list"></div>
+    </div>
+
     <footer id="player">
-      <div class="pl-btns">
-        <button id="btnPrev" class="icon-btn" title="الآية السابقة">»</button>
-        <button id="btnPlay" class="play-btn" title="تشغيل / إيقاف">▶</button>
-        <button id="btnNext" class="icon-btn" title="الآية التالية">«</button>
-        <button id="btnStop" class="icon-btn" title="إيقاف">■</button>
-        <button id="btnAll" class="icon-btn all-btn" title="شغّل الآية المختارة بكل أوجهها: كل قراءة مختلفة مرة واحدة، بدءًا بقالون، مع ذكر من يقرأ بها">كل الروايات</button>
-        <button id="btnJam" class="icon-btn all-btn" title="وضع جمع العشر: الضغط على أي آية يشغّلها بجمع القراءات العشر الصغرى — الشيخ طه الفهد (الختمة الزاهرة)">جمع العشر</button>
-        <button id="jamDir" class="icon-btn" title="مجلد آيات جمع العشر">📁</button>
+      <div class="modes" role="tablist" aria-label="طريقة التشغيل">
+        <button id="modeOne" role="tab">آية بآية</button>
+        <button id="btnAll" role="tab" title="كل قراءة مختلفة للآية مرة واحدة، بدءًا بقالون، مع ذكر من يقرأ بها">كل الروايات</button>
+        <button id="btnJam" role="tab" title="جمع القراءات العشر الصغرى — الشيخ طه الفهد (الختمة الزاهرة)">جمع العشر</button>
       </div>
       <div class="pl-status">
         <div id="nowPlaying">اضغط على أي آية لسماعها</div>
-        <div id="nowGroup" class="now-group hidden"></div>
         <div class="bar"><div id="barFill"></div></div>
+        <div id="nowGroup" class="now-group hidden"></div>
       </div>
-      <div class="pl-opts">
-        <label><input type="checkbox" id="autoNext" checked> متابعة</label>
-        <label title="إظهار الخلاف عن حفص للروايات المعروضة بنص حفص"><input type="checkbox" id="showKhilaf" checked> الخلاف</label>
-        <label>تكرار
-          <select id="repeat"><option>1</option><option>2</option><option>3</option><option>5</option><option>7</option><option>10</option></select>
-        </label>
-        <label>السرعة
-          <select id="speed"><option value="0.75">0.75</option><option value="1" selected>1</option><option value="1.25">1.25</option><option value="1.5">1.5</option></select>
-        </label>
+      <div class="pl-btns">
+        <button id="setBtn" class="round-btn" aria-label="إعدادات التشغيل" title="السرعة والتكرار والمتابعة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
+        <button id="btnPrev" class="ghost-btn" aria-label="الآية السابقة" title="الآية السابقة"><svg viewBox="0 0 24 24" aria-hidden="true" class="fill"><path d="M6 5v14l9-7zM16 5h2v14h-2z"/></svg></button>
+        <button id="btnPlay" class="play-btn" aria-label="تشغيل / إيقاف مؤقت">▶</button>
+        <button id="btnNext" class="ghost-btn" aria-label="الآية التالية" title="الآية التالية"><svg viewBox="0 0 24 24" aria-hidden="true" class="fill"><path d="M18 5v14L9 12zM6 5h2v14H6z"/></svg></button>
+        <button id="inkBtn" class="round-btn" aria-label="القلم وملء الشاشة" title="القلم والتظليل بملء الشاشة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/></svg></button>
+      </div>
+      <div id="plSettings" class="pop set-pop hidden">
+        <label class="set-row"><span>متابعة الآيات</span><input type="checkbox" id="autoNext" checked></label>
+        <label class="set-row"><span>تكرار الآية</span><select id="repeat"><option>1</option><option>2</option><option>3</option><option>5</option><option>7</option><option>10</option></select></label>
+        <label class="set-row"><span>السرعة</span><select id="speed"><option value="0.75">0.75</option><option value="1" selected>1</option><option value="1.25">1.25</option><option value="1.5">1.5</option></select></label>
+        <label class="set-row hidden"><span>الخلاف</span><input type="checkbox" id="showKhilaf" checked></label>
+        <button id="btnStop" class="set-row set-btn"><svg viewBox="0 0 24 24" aria-hidden="true" class="fill"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span>إيقاف التلاوة</span></button>
+        <button id="jamDir" class="set-row set-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg><span>ملفات جمع العشر بدون إنترنت</span></button>
       </div>
     </footer>
   </main>
 </div>
-<div id="inkBar" class="ink-bar hidden">
-  <div class="ink-grp fs-only">
-    <button id="fsPrev" title="الصفحة السابقة">›</button>
-    <span id="fsPage" class="fs-page"></span>
-    <button id="fsNext" title="الصفحة التالية">‹</button>
-  </div>
-  <div class="ink-grp">
-    <button data-tool="hand" title="تصفّح (بدون رسم)">✋</button>
-    <button data-tool="pen" title="قلم للكتابة">✎</button>
-    <button data-tool="hl" title="قلم تظليل">▬</button>
-    <button data-tool="erase" title="ممحاة: امسح على الخط لحذفه">⌫</button>
-  </div>
-  <div id="inkColors" class="ink-grp hidden"></div>
-  <div class="ink-grp">
-    <button id="inkUndo" title="تراجع عن آخر خط">↶</button>
-    <button id="inkClear" title="مسح كل ما رُسم على هذه الصفحة">🗑</button>
-  </div>
-  <button id="lockBtn" class="lock-btn"></button>
-  <div class="ink-grp fs-only">
-    <button id="fsPlay" title="تشغيل / إيقاف مؤقت">▶</button>
-    <button id="fsStop" title="إيقاف">■</button>
-    <button id="fsJam" class="txt" title="جمع القراءات العشر للصفحة">جمع العشر</button>
-    <button id="fsSmall" title="تصغير الخط">ا-</button>
-    <button id="fsBig" title="تكبير الخط">ا+</button>
-    <button id="fsExit" class="txt" title="خروج من ملء الشاشة (Esc)">✕ خروج</button>
-  </div>
+<div id="inkBar" class="ink-bar hidden" role="toolbar" aria-label="أدوات القلم">
+  <button id="fsExit" class="ib" aria-label="خروج من ملء الشاشة" title="خروج (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <button data-tool="hand" class="ib" aria-label="تصفح" title="تصفّح وتقليب"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13V5.5a1.5 1.5 0 013 0V11M11 10.5V4a1.5 1.5 0 013 0v6.5M14 10.5V5.5a1.5 1.5 0 013 0V14a6 6 0 01-6 6h-1a6 6 0 01-5.2-3L3.5 13a1.5 1.5 0 012.6-1.5L8 14"/></svg></button>
+  <button data-tool="pen" class="ib" aria-label="قلم" title="قلم للكتابة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/></svg></button>
+  <button data-tool="hl" class="ib" aria-label="تظليل" title="قلم تظليل"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l-4 5h6l2-2"/><path d="M8 13l7-9 5 4-7 9z"/></svg></button>
+  <button data-tool="erase" class="ib" aria-label="ممحاة" title="ممحاة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20H9L4 15a2 2 0 010-3l8-8a2 2 0 013 0l5 5a2 2 0 010 3l-7 8"/><path d="M7 10l7 7"/></svg></button>
+  <button id="inkColorBtn" class="ib" aria-label="اللون" title="اللون"><span id="inkDot" class="dot"></span></button>
+  <button id="inkUndo" class="ib" aria-label="تراجع" title="تراجع عن آخر خط"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg></button>
+  <button id="fsPlay" class="ib" aria-label="تشغيل" title="تشغيل / إيقاف مؤقت">▶</button>
+  <button id="lockBtn" class="lock-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg><span id="lockT"></span></button>
+  <div id="inkColors" class="pop colors-pop hidden"></div>
 </div>
 <audio id="audio" preload="auto"></audio>
 <script src="lib/fflate.js"></script>
