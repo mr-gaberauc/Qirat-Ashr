@@ -2,7 +2,17 @@
   "appId": "net.qiraat.ashr",
   "appName": "جامع القراءات",
   "webDir": "src",
-  "android": { "backgroundColor": "#f7f3ea" },
-  "ios": { "backgroundColor": "#f7f3ea", "contentInset": "never" },
-  "plugins": { "CapacitorHttp": { "enabled": true } }
+  "android": {
+    "backgroundColor": "#f7f3ea",
+    "adjustMarginsForEdgeToEdge": "force"
+  },
+  "ios": {
+    "backgroundColor": "#f7f3ea",
+    "contentInset": "never"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
 }

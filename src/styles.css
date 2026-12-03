@@ -314,3 +314,8 @@ body.immersive:not(.present) #page { padding-top: calc(12px + var(--sat)); paddi
   .ib { width: 36px; }
   .lock-btn { padding: 0 6px; }
 }
+
+/* ---------- زر إظهار الأزرار في وضع القراءة، والتنبيه ---------- */
+.show-bars { display: none; position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + var(--sab)); z-index: 35; height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid var(--line); background: color-mix(in srgb, var(--paper) 92%, transparent); color: var(--accent-ink); font-size: 14px; font-weight: 700; align-items: center; gap: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.16); }
+body.immersive:not(.present) .show-bars { display: flex; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(90px + var(--sab)); z-index: 60; max-width: 90vw; padding: 10px 16px; border-radius: 12px; background: rgba(20,30,26,.92); color: #fff; font-size: 14px; text-align: center; box-shadow: 0 8px 24px rgba(0,0,0,.25); }

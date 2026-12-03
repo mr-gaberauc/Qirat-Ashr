@@ -39,6 +39,7 @@
     bindUI();
     bindKhilaf();
     bindInk();
+    bindBack();
     setViewUI();
     await loadReciters(false);
     selectRawi(S.q, S.r, true);
@@ -1312,7 +1313,11 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' +
       if (S.view !== 'page') setView('page');
       const el = document.documentElement;
       if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(() => {});
-    } else if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    } else {
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      // الرجوع للواجهة العادية يعيد تشغيل القراءة باللمس
+      INK.tool = 'hand'; INK.locked = false; store.set('locked', false); inkMode();
+    }
     showInkBar();
     setTimeout(() => { fitPage(); inkAttach(); }, 350);
   }
@@ -1358,6 +1363,46 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' +
     $('theme').textContent = dark ? '☀' : '☾';
   }
 
+  let toastT = null;
+  function toast(t, ms = 2200) {
+    const el = $('toast');
+    el.textContent = t; el.classList.remove('hidden');
+    clearTimeout(toastT); toastT = setTimeout(() => el.classList.add('hidden'), ms);
+  }
+  // خطوة واحدة للخلف: تقفل آخر حاجة مفتوحة بدل الخروج من التطبيق
+  function goBack() {
+    if (closePops()) return true;
+    if (document.querySelector('.kpop:not(.hidden)')) { hidePop(); return true; }
+    if (document.body.classList.contains('menu-open')) { closeSheet(); return true; }
+    if (document.body.classList.contains('present')) { setPresent(false); return true; }
+    if (document.body.classList.contains('immersive')) { setImmersive(false); return true; }
+    if (!$('allPanel').classList.contains('hidden')) { stopAudio(); setStatus('اضغط على أي آية لسماعها'); return true; }
+    return false;
+  }
+  function setImmersive(on) {
+    document.body.classList.toggle('immersive', on);
+    if (on && !store.get('immHint', false)) { toast('لإظهار الأزرار: اضغط «إظهار الأزرار» تحت أو زر الرجوع', 3500); store.set('immHint', true); }
+    setTimeout(fitPage, 50);
+  }
+  function bindBack() {
+    $('showBars').onclick = () => setImmersive(false);
+    let lastBack = 0;
+    const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+    if (capApp && capApp.addListener) {
+      capApp.addListener('backButton', () => {
+        if (goBack()) return;
+        if (Date.now() - lastBack < 2000) { capApp.exitApp(); return; }
+        lastBack = Date.now();
+        toast('اضغط رجوع مرة أخرى للخروج');
+      });
+    } else if (location.protocol.startsWith('http')) {
+      // المتصفح: زر الرجوع يقفل آخر حاجة مفتوحة
+      try {
+        history.pushState({ qa: 1 }, '');
+        window.addEventListener('popstate', () => { if (goBack()) history.pushState({ qa: 1 }, ''); });
+      } catch {}
+    }
+  }
   function closePops() {
     let any = false;
     document.querySelectorAll('.pop:not(.hidden)').forEach((p) => { p.classList.add('hidden'); any = true; });
@@ -1371,7 +1416,7 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' +
       const el = e.target.closest('.ayah');
       if (!el) {
         // لمسة خارج الآيات: إخفاء الأزرار وإظهارها (وضع القراءة)
-        if (!document.body.classList.contains('present') && !e.target.closest('button,a,input,select,img.kimg')) { document.body.classList.toggle('immersive'); setTimeout(fitPage, 50); }
+        if (!document.body.classList.contains('present') && !e.target.closest('button,a,input,select,img.kimg')) setImmersive(!document.body.classList.contains('immersive'));
         return;
       }
       if (INK.locked) return;
@@ -1443,7 +1488,7 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' +
     $('speed').onchange = () => { audio.playbackRate = Number($('speed').value); };
     document.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
-      if (e.key === 'Escape') { if (closePops()) return; if (document.body.classList.contains('menu-open')) { closeSheet(); return; } if (document.body.classList.contains('present')) setPresent(false); else document.body.classList.remove('immersive'); }
+      if (e.key === 'Escape') goBack();
       if (e.code === 'Space') { e.preventDefault(); $('btnPlay').click(); }
       if (e.key === 'PageDown') { e.preventDefault(); $('nextSurah').click(); }
       if (e.key === 'PageUp') { e.preventDefault(); $('prevSurah').click(); }
