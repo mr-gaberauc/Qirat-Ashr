@@ -1221,26 +1221,36 @@
   const INK_COLORS = { pen: ['#d32f2f', '#1565c0', '#2e7d32', '#212121', '#8e24aa'], hl: ['#ffe14d', '#7cf25b', '#ff8fb8', '#5ad8f0', '#ffb347'] };
   const INK_W = { get pen() { return Math.max(2.5, (S.qsize || 34) / 10); }, get hl() { return (S.qsize || 34) * 0.8; }, erase: 18 };
   // الرسم مربوط بتخطيط الصفحة: نفس الرواية والصفحة وحجم الخط وعرض التخطيط
-const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' + (S.pageW0 || 0) + '|' + S.qsize : 's' + S.surah + '|' + $('mushaf').clientWidth + '|' + S.qsize);
+const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|f' + (S.fitQ || 0) : 's' + S.surah + '|' + $('mushaf').clientWidth + '|' + S.qsize);
   // عرض الصفحة بتخطيط ثابت ثم تكبيرها لتملأ المساحة، حتى لا يتحرك النص تحت الرسم عند تغيير حجم النافذة
+  // الصفحة تملأ الشاشة دائمًا: نختار حجم الخط الذي يجعل الصفحة كلها تدخل في المساحة المتاحة،
+  // على تخطيط ثابت العرض ثم نكبّره ليطابق عرض الشاشة. التكبير بإصبعين يضاعف هذا الحجم (فتظهر الصفحة بتمرير).
   function fitPage() {
     const m = $('mushaf');
-    if (!m.classList.contains('page-mode')) { m.style.zoom = ''; m.style.width = ''; m.style.minHeight = ''; S.pageZoom = 1; return; }
+    if (!m.classList.contains('page-mode')) { m.style.zoom = ''; m.style.width = ''; m.style.minHeight = ''; m.style.removeProperty('--qsize'); S.pageZoom = 1; return; }
     const pg = $('page'), cs = getComputedStyle(pg);
-    const avail = pg.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 4;
-    const W0 = avail >= 640 ? 760 : 380;
+    const availW = pg.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
+    const availH = pg.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 2;
+    if (availW < 50 || availH < 50) return;
+    const W0 = 760;
     S.pageW0 = W0;
     m.style.width = W0 + 'px';
-    // ملاءمة الصفحة لارتفاع الشاشة: نصغّرها حتى ٢٠٪ لتظهر كاملة بلا تمرير، وإلا تُمرَّر
-    const zw = Math.min(avail / W0, document.body.classList.contains('present') ? 2.2 : 1.6);
     m.style.zoom = 1; m.style.minHeight = '';
     const cv = $('inkCanvas'); if (cv) cv.style.height = '0px';
-    const natH = m.scrollHeight;
-    const availH = pg.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 4;
-    const z = W0 < 760 ? zw : Math.max(0.5, Math.min(zw, natH > 0 ? Math.max(availH / natH, zw * 0.8) : zw));
+    const target = W0 * availH / availW;
+    let lo = 12, hi = 110, best = lo;
+    for (let k = 0; k < 9; k++) {
+      const mid = (lo + hi) / 2;
+      m.style.setProperty('--qsize', mid + 'px');
+      if (m.scrollHeight <= target) { best = mid; lo = mid; } else hi = mid;
+    }
+    const q = Math.round(best * (S.pageScale || 1) * 2) / 2;
+    m.style.setProperty('--qsize', q + 'px');
+    S.fitQ = q;
+    const z = availW / W0;
     m.style.zoom = z;
-    m.style.minHeight = Math.max(0, (pg.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / z - 4) + 'px';
-    if (S.pageZoom !== z) S.pageZoom = z;
+    m.style.minHeight = Math.max(0, availH / z) + 'px';
+    S.pageZoom = z;
     inkSize();
   }
   function inkAttach() {
@@ -1397,6 +1407,19 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' +
     $('lockBtn').onclick = () => { INK.locked = !INK.locked; store.set('locked', INK.locked); if (INK.locked) { stopAudio(); setStatus(t('tapAyah')); } if (!INK.locked && INK.tool !== 'hand') INK.tool = 'hand'; inkMode(); };
     $('inkUndo').onclick = () => { INK.strokes.pop(); inkSave(); inkDraw(); };
     $('fsPlay').onclick = () => { $('btnPlay').click(); syncFsPlay(); };
+    // أي تغيير في مساحة الصفحة (تدوير، ملء الشاشة، إظهار الأزرار، لوحة كل الروايات) يعيد ملاءمة الصفحة
+    let roT = null, lastSz = '';
+    if (window.ResizeObserver) new ResizeObserver(() => {
+      const sz = $('page').clientWidth + 'x' + $('page').clientHeight;
+      if (sz === lastSz) return; lastSz = sz;
+      clearTimeout(roT); roT = setTimeout(() => { if (S.view === 'page') { fitPage(); inkAttach(); } }, 120);
+    }).observe($('page'));
+    // بعد تحميل خط المصحف تتغيّر مقاسات السطور: نعيد الملاءمة
+    if (document.fonts) {
+      const refit = () => { if (S.view === 'page') { fitPage(); inkAttach(); } };
+      document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', () => setTimeout(refit, 50));
+      document.fonts.ready.then(() => setTimeout(refit, 50));
+    }
     let rz = null;
     window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { const k = INK.key; fitPage(); if (inkKey() !== k) inkAttach(); else inkSize(); }, 200); });
     new MutationObserver(syncFsPlay).observe($('btnPlay'), { childList: true, characterData: true, subtree: true });
@@ -1404,6 +1427,14 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' +
   }
 
   /* ---------------- واجهة المستخدم ---------------- */
+  // تكبير الصفحة عن حجم الشاشة (١ = الصفحة كلها في الشاشة)
+  function setPageScale(k) {
+    k = Math.max(1, Math.min(2.5, k));
+    if (k < 1.06) k = 1;
+    S.pageScale = k; store.set('pageScale', k);
+    fitPage(); inkAttach();
+    toast(k === 1 ? t('fitScreen') : t('fontToast', Math.round(k * 100) + '%'));
+  }
   function setFont(px) {
     px = Math.max(20, Math.min(64, px));
     document.documentElement.style.setProperty('--qsize', px + 'px');
@@ -1510,7 +1541,7 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' +
   function setImmersive(on) {
     document.body.classList.toggle('immersive', on);
     if (on && !store.get('immHint', false)) { toast(t('immHint'), 3500); store.set('immHint', true); }
-    setTimeout(fitPage, 50);
+    setTimeout(() => { fitPage(); inkAttach(); }, 50);
   }
   function bindBack() {
     $('showBars').onclick = () => setImmersive(false);
@@ -1571,8 +1602,9 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' +
     $('pageNum').onchange = () => goPage(Number($('pageNum').value) || 1);
     S.pdfZoom = store.get('pdfZoom', 1);
     const zoom = (d) => { S.pdfZoom = Math.max(0.6, Math.min(1.8, Math.round((S.pdfZoom + d) * 10) / 10)); store.set('pdfZoom', S.pdfZoom); render(); };
-    $('fontUp').onclick = () => (pdfMode() ? zoom(0.1) : setFont(S.qsize + 3));
-    $('fontDown').onclick = () => (pdfMode() ? zoom(-0.1) : setFont(S.qsize - 3));
+    S.pageScale = store.get('pageScale', 1);
+    $('fontUp').onclick = () => (S.view === 'page' ? setPageScale((S.pageScale || 1) * 1.15) : setFont(S.qsize + 3));
+    $('fontDown').onclick = () => (S.view === 'page' ? setPageScale((S.pageScale || 1) / 1.15) : setFont(S.qsize - 3));
     let rzT = null;
     window.addEventListener('resize', () => { if (!pdfMode()) return; clearTimeout(rzT); rzT = setTimeout(render, 250); });
     $('theme').onclick = () => applyTheme(!document.body.classList.contains('dark'));
@@ -1620,13 +1652,14 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|' +
       if (!pinch) return;
       const k = pinch.k; pinch = null;
       const m = $('mushaf'); m.style.transform = ''; m.style.transformOrigin = '';
+      if (S.view === 'page') { setPageScale((S.pageScale || 1) * k); return; }
       const px = Math.round(S.qsize * k);
       if (Math.abs(px - S.qsize) >= 2) { setFont(px); toast(t('fontToast', toAr(Math.max(20, Math.min(64, px))))); }
     };
     $('page').addEventListener('touchend', (e) => { if (e.touches.length < 2) endPinch(); }, { passive: true });
     $('page').addEventListener('touchcancel', endPinch, { passive: true });
     // Ctrl + عجلة الفأرة على الكمبيوتر
-    $('page').addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); setFont(S.qsize + (e.deltaY < 0 ? 2 : -2)); }, { passive: false });
+    $('page').addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); if (S.view === 'page') setPageScale((S.pageScale || 1) * (e.deltaY < 0 ? 1.1 : 1 / 1.1)); else setFont(S.qsize + (e.deltaY < 0 ? 2 : -2)); }, { passive: false });
     // السحب لتقليب الصفحات (الصفحة التالية بالسحب من الشمال لليمين كالمصحف)
     $('page').addEventListener('touchstart', (e) => { if (pinch) return; tx = e.touches.length === 1 && INK.tool === 'hand' ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null; }, { passive: true });
     $('page').addEventListener('touchend', (e) => {

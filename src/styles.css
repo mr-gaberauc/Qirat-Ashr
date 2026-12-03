@@ -355,3 +355,12 @@ body.immersive:not(.present) .show-bars { display: flex; }
 .set-pop { left: auto; inset-inline-start: 12px; }
 @media (max-width: 820px) { .set-pop { inset-inline: 10px; } }
 #mushaf, .sp-text, .kpop { direction: rtl; }
+
+/* عناصر الصفحة تتناسب مع حجم الخط المحسوب لملء الشاشة */
+#mushaf.page-mode .surah-head { font-size: calc(var(--qsize) * .62); padding: calc(var(--qsize) * .2); margin: calc(var(--qsize) * .2) auto calc(var(--qsize) * .2); }
+#mushaf.page-mode .surah-head small { font-size: calc(var(--qsize) * .36); }
+#mushaf.page-mode .page-top { font-size: calc(var(--qsize) * .4); }
+#mushaf.page-mode .page-num { font-size: calc(var(--qsize) * .42); padding-top: calc(var(--qsize) * .2); }
+#mushaf.page-mode .basmala { font-size: calc(var(--qsize) * .95); }
+#mushaf.page-mode { padding: calc(var(--qsize) * .45) calc(var(--qsize) * .7) calc(var(--qsize) * .3); }
+@media (max-width: 820px) { #mushaf.page-mode { padding: calc(var(--qsize) * .45) calc(var(--qsize) * .5) calc(var(--qsize) * .3); } }
