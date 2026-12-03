@@ -1,7 +1,7 @@
 {
   "name": "qiraat-ashr",
-  "version": "2.6.1",
-  "description": "مصحف جامع القراءات العشر الميسر: القراءات العشر نصًا وتلاوة",
+  "version": "2.7.0",
+  "description": "مصحف الجابر للقراءات العشر الميسر: القراءات العشر نصًا وتلاوة",
   "main": "main.js",
   "keywords": [],
   "author": "Qiraat",
@@ -19,10 +19,10 @@
     "@capacitor/app": "^7.1.2",
     "fflate": "^0.8.3"
   },
-  "productName": "مصحف جامع القراءات العشر الميسر",
+  "productName": "مصحف الجابر للقراءات العشر الميسر",
   "build": {
     "appId": "net.qiraat.ashr",
-    "productName": "مصحف جامع القراءات العشر الميسر",
+    "productName": "مصحف الجابر للقراءات العشر الميسر",
     "executableName": "QiraatAshr",
     "files": [
       "main.js",
@@ -52,7 +52,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "مصحف جامع القراءات العشر الميسر",
+      "shortcutName": "مصحف الجابر للقراءات العشر الميسر",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "artifactName": "QiraatAshr-Setup-${version}-${arch}.${ext}",

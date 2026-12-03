@@ -1,7 +1,7 @@
 // يحفظ ملفات التطبيق والنصوص بعد أول فتح، فيعمل النص من غير إنترنت
-const CACHE = 'qiraat-v8';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'qiraat.js', 'platform-web.js', 'lib/fflate.js', 'manifest.json',
-  'data/surahs.json', 'data/allr.json', 'fonts/hafs.woff2', 'fonts/shouba.woff2', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'qiraat-v9';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'i18n.js', 'qiraat.js', 'platform-web.js', 'lib/fflate.js', 'manifest.json',
+  'data/surahs.json', 'data/allr.json', 'data/groups.json', 'data/reccheck.json', 'fonts/hafs.woff2', 'fonts/shouba.woff2', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

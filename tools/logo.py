@@ -68,16 +68,16 @@ fg = svg(emblem(0.62, 512, 520))
 bgsq = svg(f'<rect width="1024" height="1024" fill="url(#g)"/>{bg_pattern()}')
 # 3) wordmark logo (horizontal) and splash
 def word(cx, y, size_main, size_sub, color_main=G1, color_sub=GOLD2):
-    return (f'<text x="{cx}" y="{y}" text-anchor="middle" font-family="Amiri" font-weight="700" font-size="{size_main}" fill="{color_main}">مصحف جامع القراءات العشر</text>'
-            f'<text x="{cx}" y="{y + size_sub * 1.25}" text-anchor="middle" font-family="Aref Ruqaa" font-weight="700" font-size="{size_sub}" fill="{color_sub}">الميسَّر</text>')
+    return (f'<text x="{cx}" y="{y}" text-anchor="middle" font-family="Amiri" font-weight="700" font-size="{size_main}" fill="{color_main}">مصحف الجابر</text>'
+            f'<text x="{cx}" y="{y + size_sub * 1.25}" text-anchor="middle" font-family="Aref Ruqaa" font-weight="700" font-size="{size_sub}" fill="{color_sub}">للقراءات العشر الميسَّر</text>')
 logo = svg(f'<rect width="1900" height="600" fill="{CREAM}"/>'
            f'<g transform="translate(1580,300) scale(0.5) translate(-512,-512)"><rect x="24" y="24" width="976" height="976" rx="210" fill="url(#g)"/>'
            f'<rect x="24" y="24" width="976" height="976" rx="210" fill="none" stroke="{GOLD}" stroke-width="22"/>{emblem(0.86, 512, 520)}</g>'
-           + word(700, 285, 100, 110), 1900, 600)
+           + word(700, 275, 150, 82), 1900, 600)
 splash = svg(f'<rect width="2732" height="2732" fill="{CREAM}"/>'
              f'<g transform="translate(1366,1150) scale(0.8) translate(-512,-512)"><rect x="24" y="24" width="976" height="976" rx="210" fill="url(#g)"/>'
              f'<rect x="24" y="24" width="976" height="976" rx="210" fill="none" stroke="{GOLD}" stroke-width="22"/>{emblem(0.86, 512, 520)}</g>'
-             + word(1366, 1780, 130, 150), 2732, 2732)
+             + word(1366, 1790, 190, 115), 2732, 2732)
 for name, body in [('icon', icon), ('square', square), ('fg', fg), ('bg', bgsq), ('logo', logo), ('splash', splash)]:
     open(f'{OUT}/{name}.svg', 'w').write(body)
     subprocess.run(['rsvg-convert', f'{OUT}/{name}.svg', '-o', f'{OUT}/{name}.png'], check=True)

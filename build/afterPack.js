@@ -11,7 +11,7 @@ exports.default = async (ctx) => {
   ResEdit.Resource.IconGroupEntry.replaceIconsForResource(res.entries, 1, 1033, ico.icons.map((i) => i.data));
   const vi = ResEdit.Resource.VersionInfo.fromEntries(res.entries)[0];
   if (vi) {
-    vi.setStringValues({ lang: 1033, codepage: 1200 }, { ProductName: 'مصحف جامع القراءات العشر الميسر', FileDescription: 'مصحف جامع القراءات العشر الميسر', CompanyName: 'Qiraat', OriginalFilename: 'QiraatAshr.exe' });
+    vi.setStringValues({ lang: 1033, codepage: 1200 }, { ProductName: 'مصحف الجابر للقراءات العشر الميسر', FileDescription: 'مصحف الجابر للقراءات العشر الميسر', CompanyName: 'Qiraat', OriginalFilename: 'QiraatAshr.exe' });
     vi.outputToResourceEntries(res.entries);
   }
   res.outputResource(ex);

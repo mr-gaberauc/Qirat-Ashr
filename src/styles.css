@@ -319,3 +319,39 @@ body.immersive:not(.present) #page { padding-top: calc(12px + var(--sat)); paddi
 .show-bars { display: none; position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + var(--sab)); z-index: 35; height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid var(--line); background: color-mix(in srgb, var(--paper) 92%, transparent); color: var(--accent-ink); font-size: 14px; font-weight: 700; align-items: center; gap: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.16); }
 body.immersive:not(.present) .show-bars { display: flex; }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(90px + var(--sab)); z-index: 60; max-width: 90vw; padding: 10px 16px; border-radius: 12px; background: rgba(20,30,26,.92); color: #fff; font-size: 14px; text-align: center; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+@media (pointer: coarse) { .font-row { display: none !important; } }
+
+/* ---------- البحث ---------- */
+.search-panel { position: fixed; z-index: 50; inset: 0; background: var(--bg); display: flex; flex-direction: column; padding-top: var(--sat); }
+@media (min-width: 821px) { .search-panel { inset: 60px auto 20px 50%; transform: translateX(-50%); width: min(720px, 94vw); border-radius: 16px; border: 1px solid var(--line); box-shadow: 0 20px 60px rgba(0,0,0,.28); overflow: hidden; } }
+.sp-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--top); }
+.sp-ico { width: 22px; height: 22px; fill: none; stroke: var(--top-sub); stroke-width: 2; stroke-linecap: round; flex: none; }
+.sp-head input { flex: 1; min-width: 0; height: 44px; border-radius: 12px; border: 0; padding: 0 14px; font-size: 16px; background: var(--paper); color: var(--ink); }
+.sp-info { padding: 8px 16px; font-size: 13px; color: var(--muted); }
+.sp-results { flex: 1; overflow-y: auto; padding: 0 10px calc(14px + var(--sab)); display: flex; flex-direction: column; gap: 6px; }
+.sp-item { display: block; width: 100%; text-align: start; border: 1px solid var(--line); background: var(--paper); color: var(--ink); border-radius: 12px; padding: 10px 12px; }
+.sp-item:hover { border-color: var(--gold); }
+.sp-ref { font-size: 12.5px; color: var(--accent-ink); font-weight: 700; margin-bottom: 4px; }
+.sp-text { font-family: 'QF-hafs', serif; font-size: 21px; line-height: 1.9; direction: rtl; }
+.sp-text mark { background: var(--hl-play); color: inherit; border-radius: 4px; }
+.ayah.found { animation: found 2.4s ease; }
+@keyframes found { 0%, 60% { background: var(--hl-play); } 100% { background: transparent; } }
+
+/* ---------- اختيار اللغة ---------- */
+.lang-pick { position: fixed; inset: 0; z-index: 80; background: var(--top); display: flex; align-items: center; justify-content: center; padding: calc(20px + var(--sat)) 16px calc(20px + var(--sab)); overflow-y: auto; }
+.lp-card { width: min(440px, 100%); text-align: center; color: var(--top-ink); }
+.lp-logo { width: 96px; height: 96px; border-radius: 24px; box-shadow: 0 10px 30px rgba(0,0,0,.3); }
+.lp-name { font-size: 28px; font-weight: 800; margin-top: 14px; }
+.lp-sub { font-size: 16px; color: var(--top-sub); font-weight: 600; }
+.lp-title { margin: 26px 0 12px; font-size: 15px; opacity: .9; }
+.lp-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.lp-list button { height: 52px; border-radius: 14px; border: 1px solid rgba(217,196,143,.5); background: rgba(255,255,255,.08); color: var(--top-ink); font-size: 17px; font-weight: 700; }
+.lp-list button.on, .lp-list button:hover { background: var(--gold); color: #1d2b25; border-color: var(--gold); }
+.lp-note { margin-top: 16px; font-size: 13px; color: var(--top-sub); }
+/* ---------- الواجهة من اليسار لليمين ---------- */
+[dir=ltr] .ghost-btn svg, [dir=ltr] #prevSurah svg, [dir=ltr] #nextSurah svg { transform: scaleX(-1); }
+[dir=ltr] #side { border-left: 0; border-right: 1px solid var(--line); }
+.menu-pop { left: auto; inset-inline-end: 8px; }
+.set-pop { left: auto; inset-inline-start: 12px; }
+@media (max-width: 820px) { .set-pop { inset-inline: 10px; } }
+#mushaf, .sp-text, .kpop { direction: rtl; }
