@@ -16,10 +16,10 @@ RequestExecutionLevel user
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Arabic"
-VIProductVersion "2.8.0.0"
+VIProductVersion "2.8.1.0"
 VIAddVersionKey /LANG=${LANG_ARABIC} "ProductName" "مصحف الجابر للقراءات العشر الميسر"
 VIAddVersionKey /LANG=${LANG_ARABIC} "FileDescription" "مصحف الجابر للقراءات العشر الميسر - مثبت"
-VIAddVersionKey /LANG=${LANG_ARABIC} "FileVersion" "2.8.0"
+VIAddVersionKey /LANG=${LANG_ARABIC} "FileVersion" "2.8.1"
 VIAddVersionKey /LANG=${LANG_ARABIC} "LegalCopyright" ""
 
 Section "Install"
@@ -53,7 +53,7 @@ Section "Install"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "DisplayName" "مصحف الجابر للقراءات العشر الميسر"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "DisplayIcon" "$INSTDIR\QiraatAshr.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "DisplayVersion" "2.8.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "DisplayVersion" "2.8.1"
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QiraatAshr" "NoModify" 1
 SectionEnd
 

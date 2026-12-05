@@ -498,8 +498,58 @@
     fitPage();
     inkAttach();
     showInkBar();
+    applyMark();
   }
   const renderSurah = render;
+
+  /* ---------------- علامة القراءة (أين وقفت) ---------------- */
+  function applyMark() {
+    document.querySelectorAll('.ayah.marked').forEach((e) => e.classList.remove('marked'));
+    const m = store.get('mark', null);
+    if (!m || m.s !== S.surah && S.view !== 'page') return;
+    document.querySelectorAll('.ayah[data-s="' + m.s + '"][data-a="' + m.a + '"]').forEach((e) => e.classList.add('marked'));
+  }
+  // الآية التي توضع عليها العلامة: الآية الجارية أو آخر آية لُمست (إن كانت ظاهرة)، وإلا أول آية ظاهرة على الشاشة
+  function markTarget() {
+    const pg = $('page').getBoundingClientRect();
+    const vis = (e) => { const r = e.getBoundingClientRect(); return r.bottom > pg.top + 10 && r.top < pg.bottom - 10; };
+    const cand = [];
+    if (S.play && S.play.ayah) cand.push({ s: S.surah, a: S.play.ayah });
+    if (S.lastAyah) cand.push(S.lastAyah);
+    for (const c of cand) { const e = document.querySelector('.ayah[data-s="' + c.s + '"][data-a="' + c.a + '"]'); if (e && vis(e)) return c; }
+    const f = [...document.querySelectorAll('#mushaf .ayah')].find(vis);
+    return f ? { s: Number(f.dataset.s), a: Number(f.dataset.a) } : null;
+  }
+  function setMark() {
+    const m = markTarget();
+    if (!m) return;
+    store.set('mark', { s: m.s, a: m.a, k: textKey(), t: Date.now() });
+    applyMark();
+    toast(t('markSet', surahName(m.s), m.a));
+  }
+  async function goMark() {
+    const m = store.get('mark', null);
+    if (!m) { toast(t('noMark')); return; }
+    closePops();
+    let a = m.a;
+    if (m.k && m.k !== textKey()) {
+      // العلامة وُضعت في رواية أخرى: نحوّل رقم الآية عبر ترقيم حفص
+      try {
+        const allr = await getAllr();
+        const from = m.k === 'hafs' ? null : allr[m.k] && allr[m.k][m.s - 1];
+        let ha = m.a;
+        if (from) { const i = from.findIndex((x) => x && x.split('|')[0].split(',').map(Number).includes(m.a)); if (i >= 0) ha = i + 1; }
+        return goToHafsAyah(m.s, ha);
+      } catch {}
+    }
+    stopAudio();
+    S.surah = m.s; store.set('surah', m.s);
+    S.lastAyah = { s: m.s, a }; S.anchor = { s: m.s, a };
+    if (S.view === 'page') { S.page = pageOf(pdfMode() ? 'hafs' : textKey(), m.s, a); store.set('page', S.page); }
+    await render();
+    const el = document.querySelector('.ayah[data-s="' + m.s + '"][data-a="' + a + '"]');
+    if (el) el.scrollIntoView({ block: 'center' });
+  }
 
   function renderSurahView(key) {
     const rw = rawiObj();
@@ -1274,7 +1324,7 @@
     strokes: [], key: null, cur: null, canvas: null,
   };
   const INK_COLORS = { pen: ['#d32f2f', '#1565c0', '#2e7d32', '#212121', '#8e24aa'], hl: ['#ffe14d', '#7cf25b', '#ff8fb8', '#5ad8f0', '#ffb347'] };
-  const INK_W = { get pen() { return Math.max(2.5, (S.qsize || 34) / 10); }, get hl() { return (S.qsize || 34) * 0.8; }, erase: 18 };
+  const INK_W = { get pen() { return Math.max(2.5, (S.qsize || 34) / 10); }, get hl() { return (S.qsize || 34) * 0.8; }, erase: 30 };
   // الرسم مربوط بتخطيط الصفحة: نفس الرواية والصفحة وحجم الخط وعرض التخطيط
 const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|f' + (S.fitQ || 0) : 's' + S.surah + '|' + $('mushaf').clientWidth + '|' + S.qsize);
   // عرض الصفحة بتخطيط ثابت ثم تكبيرها لتملأ المساحة، حتى لا يتحرك النص تحت الرسم عند تغيير حجم النافذة
@@ -1350,7 +1400,7 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|f' 
     ctx.setTransform(k, 0, 0, k, 0, 0);
     ctx.clearRect(0, 0, c.width, c.height);
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    const all = INK.cur ? INK.strokes.concat([INK.cur]) : INK.strokes;
+    const all = INK.cur && !INK.cur.erase ? INK.strokes.concat([INK.cur]) : INK.strokes;
     for (const st of all) {
       ctx.globalAlpha = st.t === 'hl' ? 0.45 : 1;
       ctx.strokeStyle = st.c;
@@ -1365,9 +1415,21 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|f' 
     const k = 'ink.' + INK.key;
     if (INK.strokes.length) store.set(k, INK.strokes); else { try { localStorage.removeItem('qa.' + k); } catch {} }
   };
-  function inkEraseAt(x, y, r) {
+  // الممحاة تمسح الخط كله بمجرد لمس أي جزء منه (حتى المسافات بين نقاطه)
+  const segDist = (x, y, a, b) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
+    const k = L ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L)) : 0;
+    return Math.hypot(a[0] + k * dx - x, a[1] + k * dy - y);
+  };
+  const hitStroke = (st, x, y, r) => {
+    const p = st.p, R = r + st.w / 2;
+    if (p.length === 1) return Math.hypot(p[0][0] - x, p[0][1] - y) < R;
+    for (let i = 0; i < p.length - 1; i++) if (segDist(x, y, p[i], p[i + 1]) < R) return true;
+    return false;
+  };
+  function inkEraseAt(x, y, r, px, py) {
     const n = INK.strokes.length;
-    INK.strokes = INK.strokes.filter((st) => !st.p.some((q) => Math.hypot(q[0] - x, q[1] - y) < r + st.w / 2));
+    INK.strokes = INK.strokes.filter((st) => !hitStroke(st, x, y, r) && !(px != null && hitStroke(st, (x + px) / 2, (y + py) / 2, r)));
     if (INK.strokes.length !== n) { inkDraw(); inkSave(); }
   }
   function bindInkCanvas(c) {
@@ -1377,7 +1439,7 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|f' 
       e.preventDefault();
       c.setPointerCapture(e.pointerId);
       const [x, y, W] = pt(e);
-      if (INK.tool === 'erase') { INK.cur = { erase: true }; inkEraseAt(x, y, INK_W.erase / W); return; }
+      if (INK.tool === 'erase') { INK.cur = { erase: true, l: [x, y] }; inkEraseAt(x, y, INK_W.erase / W); return; }
       INK.cur = { t: INK.tool, c: INK.color[INK.tool], w: +(INK_W[INK.tool] / W).toFixed(4), p: [[x, y]] };
       inkDraw();
     });
@@ -1386,7 +1448,7 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|f' 
       const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
       for (const ev of evs.length ? evs : [e]) {
         const [x, y, W] = pt(ev);
-        if (INK.cur.erase) { inkEraseAt(x, y, INK_W.erase / W); continue; }
+        if (INK.cur.erase) { const l = INK.cur.l; inkEraseAt(x, y, INK_W.erase / W, l[0], l[1]); INK.cur.l = [x, y]; continue; }
         const l = INK.cur.p[INK.cur.p.length - 1];
         if (Math.hypot(l[0] - x, l[1] - y) * W < 1.5) continue;
         INK.cur.p.push([x, y]);
@@ -1451,8 +1513,14 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|f' 
     $('fsExit').onclick = () => setPresent(false);
     document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && document.body.classList.contains('present')) setPresent(false); });
     $('inkBar').addEventListener('click', (e) => {
-      const t = e.target.closest('[data-tool]');
-      if (t) { setTool(t.dataset.tool); return; }
+      const tb = e.target.closest('[data-tool]');
+      if (tb) {
+        // الضغط على الممحاة وهي مختارة بالفعل = مسح كل الرسم في الصفحة مرة واحدة
+        if (tb.dataset.tool === 'erase' && INK.tool === 'erase' && INK.strokes.length) { INK.strokes = []; inkSave(); inkDraw(); toast(t('inkCleared')); return; }
+        setTool(tb.dataset.tool);
+        if (tb.dataset.tool === 'erase' && INK.strokes.length) toast(t('eraseHint'), 2600);
+        return;
+      }
       const sw = e.target.closest('[data-col]');
       if (sw) {
         const k = INK.tool === 'pen' ? 'pen' : 'hl';
@@ -1660,6 +1728,9 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|f' 
     $('prevSurah').onclick = () => (S.view === 'page' ? flip(-1) : goSurah(S.surah - 1));
     $('nextSurah').onclick = () => (S.view === 'page' ? flip(1) : goSurah(S.surah + 1));
         $('viewBtn').onclick = () => setView(S.view === 'page' ? 'surah' : 'page');
+    $('markBtn').onclick = () => { closePops(); setMark(); };
+    $('goMarkBtn').onclick = () => goMark();
+    $('fsMark').onclick = () => setMark();
     $('flowBtn').onclick = () => { closePops(); setView(S.view === 'flow' ? 'surah' : 'flow'); };
     $('flowPlay').onclick = () => (FL.on ? flowStop() : flowStart());
     $('flowSlower').onclick = () => { FL.sp = Math.max(0, FL.sp - 1); store.set('flowSpeed', FL.sp); flowUI(); };
