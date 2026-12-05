@@ -343,7 +343,52 @@
     $('page').scrollTop = 0;
   }
 
+  /* ---------------- وضع تتابع الآيات ---------------- */
+  // الآيات تحت بعضها، والآية الحالية في وسط الشاشة. مع التلاوة تتحرك وحدها مع القارئ،
+  // ومن غير تلاوة: تمرير تلقائي بسرعة تختارها، والآية اللي في النص هي اللي بتنوّر.
+  const FLOW_SPEEDS = [12, 18, 26, 36, 50, 70];
+  const FL = { on: false, raf: 0, last: 0, acc: 0, sp: store.get('flowSpeed', 2) };
+  function flowFocus() {
+    if (S.view !== 'flow') return;
+    const p = $('page').getBoundingClientRect();
+    const x = p.left + p.width / 2, y = p.top + p.height * 0.45;
+    let el = null;
+    for (const dx of [0, -60, 60, -120, 120]) { const e = document.elementFromPoint(x + dx, y); el = e && e.closest('.ayah'); if (el) break; }
+    if (!el || el.classList.contains('focus')) return;
+    document.querySelectorAll('.ayah.focus').forEach((e) => e.classList.remove('focus'));
+    el.classList.add('focus');
+  }
+  function flowTick(ts) {
+    if (!FL.on) return;
+    const dt = FL.last ? Math.min(0.1, (ts - FL.last) / 1000) : 0;
+    FL.last = ts;
+    const pg = $('page');
+    FL.acc += FLOW_SPEEDS[FL.sp] * dt;
+    if (FL.acc >= 1) { const d = Math.floor(FL.acc); FL.acc -= d; pg.scrollTop += d; }
+    if (pg.scrollTop + pg.clientHeight >= pg.scrollHeight - 2) { flowStop(); return; }
+    FL.raf = requestAnimationFrame(flowTick);
+  }
+  function flowStart() {
+    if (S.view !== 'flow' || FL.on) return;
+    if ((S.play && !audio.paused) || S.multiTok > 0) stopAudio();
+    FL.on = true; FL.last = 0; FL.acc = 0;
+    FL.raf = requestAnimationFrame(flowTick);
+    flowUI();
+  }
+  function flowStop() {
+    if (!FL.on) { flowUI(); return; }
+    FL.on = false; cancelAnimationFrame(FL.raf);
+    flowUI();
+  }
+  function flowUI() {
+    const b = $('flowPlay');
+    if (!b) return;
+    b.classList.toggle('on', FL.on);
+    $('flowPlayT').textContent = FL.on ? t('flowPause') : t('flowAuto');
+    $('flowSpeedT').textContent = toAr(FL.sp + 1);
+  }
   function setViewUI() {
+    $('flowBtnT').textContent = S.view === 'flow' ? t('flowExit') : t('flowMode');
     $('viewBtnT').textContent = S.view === 'page' ? t('viewSurah') : t('viewPages');
     $('pageBox').classList.toggle('hidden', S.view !== 'page');
   }
@@ -352,6 +397,7 @@
     S.view = v;
     store.set('view', v);
     $('viewBtnT').textContent = v === 'page' ? t('viewSurah') : t('viewPages');
+    $('flowBtnT').textContent = v === 'flow' ? t('flowExit') : t('flowMode');
     $('pageBox').classList.toggle('hidden', v !== 'page');
     $('prevSurah').title = t('prev');
     $('nextSurah').title = t('next');
@@ -434,13 +480,21 @@
         console.error(e);
         renderPage(key);
       }
-    } else if (S.view === 'page') renderPage(key); else renderSurahView(key);
+    } else if (S.view === 'page') renderPage(key); else { renderSurahView(key); if (S.view === 'flow') $('mushaf').classList.add('flow-mode'); }
+    document.body.classList.toggle('flow', S.view === 'flow');
+    if (S.view !== 'flow') flowStop();
     markSurahList();
     updateTitles();
     hidePop();
     markKhilaf();
     if (hafsBased()) loadKhilaf();
     if (S.play && S.play.ayah) highlight(S.play.ayah, true);
+    if (S.view === 'flow') setTimeout(() => {
+      const a = (S.play && S.play.ayah) || (S.lastAyah && S.lastAyah.s === S.surah ? S.lastAyah.a : 0);
+      const el = a && document.querySelector('.ayah[data-s="' + S.surah + '"][data-a="' + a + '"]');
+      if (el) el.scrollIntoView({ block: 'center' }); else $('page').scrollTop = 0;
+      flowFocus();
+    }, 60);
     fitPage();
     inkAttach();
     showInkBar();
@@ -554,7 +608,8 @@
     els.forEach((e) => e.classList.add('playing'));
     S.browsing = false;
     const r = el.getBoundingClientRect(), p = $('page').getBoundingClientRect();
-    if (r.top < p.top + 40 || r.bottom > p.bottom - 40) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (S.view === 'flow') { flowStop(); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    else if (r.top < p.top + 40 || r.bottom > p.bottom - 40) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
     if (popSrc !== 'hover') setTimeout(() => showPop(el, 'play'), r.top < p.top + 40 || r.bottom > p.bottom - 40 ? 450 : 0);
   }
 
@@ -1227,11 +1282,16 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|f' 
   // على تخطيط ثابت العرض ثم نكبّره ليطابق عرض الشاشة. التكبير بإصبعين يضاعف هذا الحجم (فتظهر الصفحة بتمرير).
   function fitPage() {
     const m = $('mushaf');
-    if (!m.classList.contains('page-mode')) { m.style.zoom = ''; m.style.width = ''; m.style.minHeight = ''; m.style.removeProperty('--qsize'); S.pageZoom = 1; return; }
+    if (!m.classList.contains('page-mode')) { $('page').classList.remove('fit'); S.fitSig = ''; m.style.zoom = ''; m.style.width = ''; m.style.minHeight = ''; m.style.removeProperty('--qsize'); S.pageZoom = 1; return; }
     const pg = $('page'), cs = getComputedStyle(pg);
-    const availW = pg.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
-    const availH = pg.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 2;
+    // الصفحة كاملة على الشاشة: بلا شريط تمرير (ظهوره واختفاؤه كان يسبب اهتزاز الصفحة)
+    pg.classList.toggle('fit', !(S.pageScale > 1));
+    const availW = Math.floor(pg.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2);
+    const availH = Math.floor(pg.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 2);
     if (availW < 50 || availH < 50) return;
+    const sig = [availW, availH, S.page, textKey(), S.pageScale || 1, m.childElementCount].join('|');
+    if (sig === S.fitSig && m.style.zoom) { inkSize(); return; }
+    S.fitSig = sig;
     const W0 = 760;
     S.pageW0 = W0;
     m.style.width = W0 + 'px';
@@ -1249,7 +1309,7 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|f' 
     S.fitQ = q;
     const z = availW / W0;
     m.style.zoom = z;
-    m.style.minHeight = Math.max(0, availH / z) + 'px';
+    m.style.minHeight = Math.max(0, availH / z - 1) + 'px';
     S.pageZoom = z;
     inkSize();
   }
@@ -1416,9 +1476,10 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|f' 
     }).observe($('page'));
     // بعد تحميل خط المصحف تتغيّر مقاسات السطور: نعيد الملاءمة
     if (document.fonts) {
-      const refit = () => { if (S.view === 'page') { fitPage(); inkAttach(); } };
-      document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', () => setTimeout(refit, 50));
-      document.fonts.ready.then(() => setTimeout(refit, 50));
+      let fT = null;
+      const refit = () => { clearTimeout(fT); fT = setTimeout(() => { if (S.view === 'page') { S.fitSig = ''; fitPage(); inkAttach(); } }, 200); };
+      document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', refit);
+      document.fonts.ready.then(refit);
     }
     let rz = null;
     window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { const k = INK.key; fitPage(); if (inkKey() !== k) inkAttach(); else inkSize(); }, 200); });
@@ -1598,7 +1659,16 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|f' 
     const flip = (d) => { const keep = isPlaying(); if (keep) S.browsing = true; goPage(S.page + d, keep); };
     $('prevSurah').onclick = () => (S.view === 'page' ? flip(-1) : goSurah(S.surah - 1));
     $('nextSurah').onclick = () => (S.view === 'page' ? flip(1) : goSurah(S.surah + 1));
-    $('viewBtn').onclick = () => setView(S.view === 'page' ? 'surah' : 'page');
+        $('viewBtn').onclick = () => setView(S.view === 'page' ? 'surah' : 'page');
+    $('flowBtn').onclick = () => { closePops(); setView(S.view === 'flow' ? 'surah' : 'flow'); };
+    $('flowPlay').onclick = () => (FL.on ? flowStop() : flowStart());
+    $('flowSlower').onclick = () => { FL.sp = Math.max(0, FL.sp - 1); store.set('flowSpeed', FL.sp); flowUI(); };
+    $('flowFaster').onclick = () => { FL.sp = Math.min(FLOW_SPEEDS.length - 1, FL.sp + 1); store.set('flowSpeed', FL.sp); flowUI(); };
+    // لمس الشاشة أو التمرير باليد يوقف التمرير التلقائي
+    ['touchstart', 'wheel'].forEach((ev) => $('page').addEventListener(ev, () => { if (FL.on) flowStop(); }, { passive: true }));
+    let ffT = null;
+    $('page').addEventListener('scroll', () => { if (S.view === 'flow' && !ffT) ffT = setTimeout(() => { ffT = null; flowFocus(); }, 80); }, { passive: true });
+    flowUI();
     $('pageNum').onchange = () => goPage(Number($('pageNum').value) || 1);
     S.pdfZoom = store.get('pdfZoom', 1);
     const zoom = (d) => { S.pdfZoom = Math.max(0.6, Math.min(1.8, Math.round((S.pdfZoom + d) * 10) / 10)); store.set('pdfZoom', S.pdfZoom); render(); };

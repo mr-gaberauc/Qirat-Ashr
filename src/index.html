@@ -61,6 +61,7 @@
       <button id="viewBtn" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-1.5-5-2-8-1.5V19c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V4.5C17 4 14 4.5 12 6zM12 6v14.5"/></svg><span id="viewBtnT">عرض الصفحات</span></button>
       <div id="pageBox" class="menu-item page-box hidden"><span data-i18n="goPage">اذهب إلى صفحة</span> <input id="pageNum" type="number" min="1" max="604" value="1"></div>
       <div class="menu-item menu-row font-row"><span data-i18n="fontSize">حجم الخط</span><span class="grow"></span><button id="fontDown" class="mini-btn" aria-label="تصغير الخط">ا-</button><button id="fontUp" class="mini-btn" aria-label="تكبير الخط">ا+</button></div>
+      <button id="flowBtn" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/><path d="M19 15v6M16 18l3 3 3-3"/></svg><span id="flowBtnT">تتابع الآيات</span></button>
       <button id="theme" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 119.5 4a6.5 6.5 0 0010.5 10.5z"/></svg><span data-i18n="night">الوضع الليلي</span></button>
       <button id="fsBtn" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span data-i18n="fullscreen">ملء الشاشة</span></button>
       <button id="langBtn" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg><span data-i18n="language">اللغة</span></button>
@@ -81,6 +82,13 @@
       <div id="allList" class="ap-list"></div>
     </div>
 
+    <div id="flowBar" class="flow-bar" role="toolbar">
+      <button id="flowPlay" class="flow-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg><span id="flowPlayT">تمرير تلقائي</span></button>
+      <span class="flow-sp"><span data-i18n="flowSpeed">السرعة</span></span>
+      <button id="flowSlower" class="mini-btn" aria-label="أبطأ">−</button>
+      <span id="flowSpeedT" class="flow-n">٣</span>
+      <button id="flowFaster" class="mini-btn" aria-label="أسرع">+</button>
+    </div>
     <footer id="player">
       <div class="modes" role="tablist" aria-label="طريقة التشغيل">
         <button id="modeOne" role="tab" data-i18n="modeOne">آية بآية</button>
