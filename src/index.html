@@ -78,6 +78,7 @@
     <div id="allPanel" class="all-panel hidden" aria-label="كل الروايات">
       <div class="ap-head">
         <div class="ap-titles"><div id="apTitle" class="ap-title">كل الروايات</div><div id="apSub" class="ap-sub"></div></div>
+        <button id="apSel" class="round-btn" aria-label="اختيار الروايات" data-i18n-title="selPick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M4 12h10M4 18h10"/><path d="M16 6l2 2 3-4M16 12l2 2 3-4"/></svg></button>
         <button id="apClose" class="round-btn" aria-label="إغلاق" data-i18n-title="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
       <div class="bar"><div id="apBar"></div></div>
@@ -114,6 +115,7 @@
         <label class="set-row"><span data-i18n="repeat">تكرار الآية</span><select id="repeat"><option>1</option><option>2</option><option>3</option><option>5</option><option>7</option><option>10</option></select></label>
         <label class="set-row"><span data-i18n="speed">السرعة</span><select id="speed"><option value="0.75">0.75</option><option value="1" selected>1</option><option value="1.25">1.25</option><option value="1.5">1.5</option></select></label>
         <label class="set-row hidden"><span>الخلاف</span><input type="checkbox" id="showKhilaf" checked></label>
+        <button id="selBtn" class="set-row set-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M4 12h10M4 18h10"/><path d="M16 6l2 2 3-4M16 12l2 2 3-4"/></svg><span id="selBtnT">الروايات المختارة · الكل</span></button>
         <button id="btnStop" class="set-row set-btn"><svg viewBox="0 0 24 24" aria-hidden="true" class="fill"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span data-i18n="stop">إيقاف التلاوة</span></button>
         <button id="jamDir" class="set-row set-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg><span data-i18n="jamDir">ملفات جمع العشر بدون إنترنت</span></button>
       </div>
@@ -132,6 +134,15 @@
   <button id="fsPlay" class="ib" aria-label="تشغيل" data-i18n-title="play">▶</button>
   <button id="lockBtn" class="lock-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg><span id="lockT"></span></button>
   <div id="inkColors" class="pop colors-pop hidden"></div>
+</div>
+<div id="selPanel" class="search-panel hidden" role="dialog" aria-label="اختيار الروايات">
+  <div class="sp-head">
+    <div class="sel-title" data-i18n="selTitle">الروايات التي تُقرأ في «كل الروايات»</div>
+    <button id="selClose" class="round-btn" aria-label="إغلاق" data-i18n-title="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="sel-tools"><span id="selInfo" class="sp-info"></span><button id="selAllBtn" class="chip-btn" data-i18n="selAll">الكل</button><button id="selNoneBtn" class="chip-btn" data-i18n="selClear">إلغاء الكل</button></div>
+  <div id="selList" class="sel-list"></div>
+  <div class="sel-foot"><button id="selDone" class="sel-done" data-i18n="done">تم</button></div>
 </div>
 <div id="searchPanel" class="search-panel hidden" role="dialog" aria-label="بحث">
   <div class="sp-head">

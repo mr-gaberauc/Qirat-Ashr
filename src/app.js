@@ -1143,8 +1143,10 @@
     };
     // كل قراءة مختلفة مرة واحدة، بترتيب القراء (تبدأ بقالون)، بصوت أول راوٍ في المجموعة له تلاوة متاحة
     const queue = [];
+    const sel = allSel();
     for (const part of row.split('|').filter(Boolean)) {
-      const members = part.split(',').map(Number).map((n) => byRawi[n]).filter(Boolean);
+      const members = part.split(',').map(Number).filter((n) => !sel || sel.includes(n)).map((n) => byRawi[n]).filter(Boolean);
+      if (!members.length) continue;
       let rep = null;
       for (const m of members) {
         const ays = ayatOf(m.rw);
@@ -1154,7 +1156,7 @@
       queue.push({ members, rep });
     }
     highlight(target.a);
-    if (!queue.length) { setStatus(t('allNoRec')); $('btnPlay').textContent = '▶'; return; }
+    if (!queue.length) { setStatus(sel ? t('selNone') : t('allNoRec')); $('btnPlay').textContent = '▶'; return; }
     const list = $('allList');
     list.innerHTML = '';
     const rowsEl = queue.map((it, i) => {
@@ -1175,7 +1177,7 @@
       if (note) { const x = document.createElement('small'); x.textContent = note; d.lastChild.appendChild(x); }
     };
     $('apTitle').textContent = t('allTitle', toAr(target.a));
-    $('apSub').textContent = queue.length === 1 ? t('allOne') : t('allSub', toAr(queue.length));
+    $('apSub').textContent = (queue.length === 1 ? t('allOne') : t('allSub', toAr(queue.length))) + (sel ? ' · ' + t('selCount', toAr(sel.length)) : '');
     $('apBar').style.width = '0';
     $('allPanel').classList.remove('hidden');
     const skipped = [];
@@ -1293,6 +1295,62 @@
       setStatus(t('jamFail'));
       $('btnPlay').textContent = '▶';
     }
+  }
+  /* ---------------- اختيار الروايات التي تُقرأ في «كل الروايات» ---------------- */
+  // null = كل الروايات؛ وإلا قائمة أرقام الرواة المختارين
+  const ALL_RAWI = () => QIRAAT.flatMap((q) => q.ruwat.map((r) => r.rawi));
+  function allSel() {
+    const v = store.get('allSel', null);
+    if (!Array.isArray(v) || !v.length) return null;
+    return v.length >= ALL_RAWI().length ? null : v;
+  }
+  function selLabel() { const s = allSel(); return s ? t('selCount', toAr(s.length)) : t('selAll'); }
+  function updateSelUI() { const el = $('selBtnT'); if (el) el.textContent = t('selPick') + ' · ' + selLabel(); }
+  function openSelPanel() {
+    closePops();
+    const cur = allSel() || ALL_RAWI();
+    const box = $('selList');
+    box.innerHTML = '';
+    QIRAAT.forEach((q, qi) => {
+      const g = document.createElement('div');
+      g.className = 'sel-q';
+      const h = document.createElement('label');
+      h.className = 'sel-qh';
+      h.innerHTML = '<input type="checkbox" class="sel-qc"><span></span>';
+      h.lastChild.textContent = I18N.qari(qi, q.name);
+      g.appendChild(h);
+      const rows = document.createElement('div');
+      rows.className = 'sel-rws';
+      q.ruwat.forEach((rw) => {
+        const l = document.createElement('label');
+        l.className = 'sel-rw';
+        l.innerHTML = '<input type="checkbox"><span></span>';
+        l.firstChild.dataset.r = rw.rawi;
+        l.firstChild.checked = cur.includes(rw.rawi);
+        l.lastChild.textContent = rawiName(rw);
+        rows.appendChild(l);
+      });
+      g.appendChild(rows);
+      const sync = () => { const cs = [...rows.querySelectorAll('input')]; const n = cs.filter((c) => c.checked).length; h.firstChild.checked = n === cs.length; h.firstChild.indeterminate = n > 0 && n < cs.length; };
+      h.firstChild.onchange = () => { rows.querySelectorAll('input').forEach((c) => { c.checked = h.firstChild.checked; }); saveSel(); };
+      rows.addEventListener('change', () => { sync(); saveSel(); });
+      sync();
+      box.appendChild(g);
+    });
+    $('selPanel').classList.remove('hidden');
+    saveSel();
+  }
+  function saveSel() {
+    const v = [...document.querySelectorAll('#selList .sel-rw input')].filter((c) => c.checked).map((c) => Number(c.dataset.r));
+    store.set('allSel', v.length >= ALL_RAWI().length ? null : v);
+    $('selInfo').textContent = !v.length ? t('selNone') : v.length >= ALL_RAWI().length ? t('selAllInfo') : t('selInfo', toAr(v.length));
+    updateSelUI();
+  }
+  function setAllSel(on) { document.querySelectorAll('#selList input').forEach((c) => { c.checked = on; c.indeterminate = false; }); saveSel(); }
+  function closeSelPanel() {
+    $('selPanel').classList.add('hidden');
+    if (!store.get('allSel', null) && ![...document.querySelectorAll('#selList .sel-rw input')].some((c) => c.checked)) store.set('allSel', null);
+    updateSelUI();
   }
   function setJamMode(on) {
     S.jamMode = on;
@@ -1660,6 +1718,7 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|f' 
   function goBack() {
     if (closePops()) return true;
     if (!$('searchPanel').classList.contains('hidden')) { closeSearch(); return true; }
+    if (!$('selPanel').classList.contains('hidden')) { closeSelPanel(); return true; }
     if (document.querySelector('.kpop:not(.hidden)')) { hidePop(); return true; }
     if (document.body.classList.contains('menu-open')) { closeSheet(); return true; }
     if (document.body.classList.contains('present')) { setPresent(false); return true; }
@@ -1757,7 +1816,15 @@ const inkKey = () => textKey() + '|' + (S.view === 'page' ? 'p' + S.page + '|f' 
       else playAyah(S.lastAyah && S.lastAyah.s === S.surah ? S.lastAyah.a : 1);
     };
     $('modeOne').onclick = () => { if (S.mode !== 'one') { stopAudio(); setMode('one'); setStatus(t('tapAyah')); } };
-    $('btnAll').onclick = () => { if (S.mode !== 'all') { stopAudio(); setMode('all'); setStatus(t('allModeHint')); } };
+    // الضغط على «كل الروايات» وهو مختار بالفعل يفتح اختيار الروايات
+    $('btnAll').onclick = () => { if (S.mode !== 'all') { stopAudio(); setMode('all'); setStatus(t('allModeHint') + (allSel() ? ' (' + selLabel() + ')' : '')); } else openSelPanel(); };
+    $('selBtn').onclick = () => openSelPanel();
+    $('apSel').onclick = () => openSelPanel();
+    $('selClose').onclick = () => closeSelPanel();
+    $('selDone').onclick = () => closeSelPanel();
+    $('selAllBtn').onclick = () => setAllSel(true);
+    $('selNoneBtn').onclick = () => setAllSel(false);
+    updateSelUI();
     $('menuBtn').onclick = () => openSheet('lblSurah');
     $('searchBtn').onclick = openSearch;
     $('langBtn').onclick = () => { closePops(); pickLanguage(true); };
