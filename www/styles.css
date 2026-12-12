@@ -191,3 +191,12 @@ details summary::-webkit-details-marker { display: none; }
 .colors button { width: 40px; height: 40px; border-radius: 50%; border: 3px solid transparent; }
 .colors button.on { border-color: var(--ink); }
 .rv .w { animation: none; }
+
+.xtra { color: var(--red); font-family: "Tajawal", sans-serif; font-weight: 700; font-size: .7em; vertical-align: super; margin: 0 1px; }
+.w.s7 { color: var(--red); background: var(--red-soft); text-decoration: underline wavy var(--red); text-underline-offset: 6px; animation: none; }
+.w.hl, .num.hl { background: #f6e4b4; border-radius: 7px; }
+.lctl { margin: 14px 12px 0; background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 14px 14px 4px; box-shadow: var(--shadow); }
+.lctl .seg button { min-height: 38px; padding: 6px 4px; }
+.lctl #goRec { margin-bottom: 12px; }
+.lnk { border: 0; background: none; color: var(--red); font-size: 13px; font-weight: 700; padding: 8px 0 0; }
+.plan { border-color: #e4cf9c; background: linear-gradient(180deg, #fffaf0, #fff); }

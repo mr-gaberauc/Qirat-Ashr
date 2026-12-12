@@ -12,4 +12,6 @@
 `TASMEE_KEYSTORE_BASE64` و`TASMEE_KEYSTORE_PASSWORD` و`TASMEE_KEY_ALIAS` و`TASMEE_KEY_PASSWORD`.
 
 ## المصادر
+- الرسم الإملائي لكل كلمة (للمقارنة مع التعرف على الكلام): مكتبة quran-transcript (رخصة MIT) المبنية على نصوص Tanzil.
+- التلاوات للاستماع والحفظ: everyayah.com.
 نص المصحف (رواية حفص) وخطه من مستودع «مصحف الجابر» (مجمع الملك فهد لطباعة المصحف الشريف).

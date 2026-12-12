@@ -4,6 +4,11 @@ import android.Manifest;
 import android.content.Intent;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
+import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaFormat;
+import android.media.MediaMuxer;
+import android.app.Activity;
 import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.Bundle;
@@ -25,6 +30,8 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.nio.ByteBuffer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
@@ -145,6 +152,41 @@ public class TasmeePlugin extends Plugin {
         call.resolve(r);
     }
 
+    /** حجم التسجيلات المحفوظة */
+    @PluginMethod
+    public void storage(PluginCall call) {
+        long total = 0;
+        int count = 0;
+        File[] fs = clipsDir().listFiles();
+        if (fs != null) for (File f : fs) { total += f.length(); count++; }
+        JSObject r = new JSObject();
+        r.put("bytes", total);
+        r.put("count", count);
+        call.resolve(r);
+    }
+
+    /** تثبيت الشاشة أثناء التسميع (لا يخرج الطفل لتطبيق آخر) */
+    @PluginMethod
+    public void pin(PluginCall call) {
+        Activity a = getActivity();
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", true));
+        a.runOnUiThread(() -> {
+            try { if (on) a.startLockTask(); else a.stopLockTask(); } catch (Exception ignored) {}
+            call.resolve();
+        });
+    }
+
+    /** خرج الطفل من التطبيق: نوقف الميكروفون فورًا ونُبلغ الواجهة */
+    @Override
+    protected void handleOnPause() {
+        if (!audioOn && !listening) return;
+        listening = false;
+        main.post(this::destroyRecognizer);
+        stopAudio();
+        clipInfo(false);
+        state("left-app", null);
+    }
+
     @Override
     protected void handleOnDestroy() {
         listening = false;
@@ -178,21 +220,83 @@ public class TasmeePlugin extends Plugin {
         }
     }
 
-    /** close=true يُنهي الملف نهائيًا؛ false يحدّث رأسه فقط ويبقيه مفتوحًا للاستئناف */
+    /** close=true يُنهي الملف ويضغطه إلى m4a (حجم أصغر ٨ مرات)؛ false يحدّث رأسه فقط ويبقيه مفتوحًا للاستئناف */
     private JSObject clipInfo(boolean close) {
         JSObject r = new JSObject();
+        File wav;
+        long bytes;
         synchronized (clipLock) {
             if (clipFile == null) return r;
             try {
                 if (clip != null) writeHeader(clip);
             } catch (IOException ignored) {}
+            wav = clipFile;
+            bytes = Math.max(0, clipFile.length() - 44);
             r.put("path", clipFile.getAbsolutePath());
-            long bytes = clipFile.length() - 44;
-            r.put("ms", Math.max(0, bytes * 1000 / (RATE * 2)));
-            r.put("bytes", Math.max(0, bytes));
+            r.put("ms", bytes * 1000 / (RATE * 2));
+            r.put("bytes", bytes);
             if (close) finishClipLocked();
         }
+        if (close && bytes > 3200) {
+            File m4a = new File(wav.getParentFile(), wav.getName().replace(".wav", ".m4a"));
+            if (encodeAac(wav, m4a)) {
+                wav.delete();
+                r.put("path", m4a.getAbsolutePath());
+                r.put("size", m4a.length());
+            }
+        }
         return r;
+    }
+
+    /** ضغط WAV إلى AAC داخل m4a */
+    private static boolean encodeAac(File wav, File out) {
+        MediaCodec codec = null;
+        MediaMuxer mux = null;
+        try (FileInputStream in = new FileInputStream(wav)) {
+            in.skip(44);
+            MediaFormat fmt = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, 1);
+            fmt.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
+            fmt.setInteger(MediaFormat.KEY_BIT_RATE, 32000);
+            fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384);
+            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC);
+            codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            codec.start();
+            mux = new MediaMuxer(out.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int track = -1;
+            boolean inDone = false, outDone = false;
+            long samples = 0;
+            byte[] buf = new byte[8192];
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            while (!outDone) {
+                if (!inDone) {
+                    int ii = codec.dequeueInputBuffer(10000);
+                    if (ii >= 0) {
+                        ByteBuffer ib = codec.getInputBuffer(ii);
+                        ib.clear();
+                        int n = in.read(buf, 0, Math.min(buf.length, ib.remaining()));
+                        long pts = samples * 1000000L / RATE;
+                        if (n <= 0) { codec.queueInputBuffer(ii, 0, 0, pts, MediaCodec.BUFFER_FLAG_END_OF_STREAM); inDone = true; }
+                        else { ib.put(buf, 0, n); codec.queueInputBuffer(ii, 0, n, pts, 0); samples += n / 2; }
+                    }
+                }
+                int oi = codec.dequeueOutputBuffer(info, 10000);
+                if (oi == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { track = mux.addTrack(codec.getOutputFormat()); mux.start(); }
+                else if (oi >= 0) {
+                    ByteBuffer ob = codec.getOutputBuffer(oi);
+                    if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) info.size = 0;
+                    if (info.size > 0 && track >= 0) { ob.position(info.offset); ob.limit(info.offset + info.size); mux.writeSampleData(track, ob, info); }
+                    codec.releaseOutputBuffer(oi, false);
+                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outDone = true;
+                }
+            }
+            return track >= 0;
+        } catch (Exception e) {
+            out.delete();
+            return false;
+        } finally {
+            try { if (codec != null) { codec.stop(); codec.release(); } } catch (Exception ignored) {}
+            try { if (mux != null) { mux.stop(); mux.release(); } } catch (Exception ignored) {}
+        }
     }
 
     private void finishClipLocked() {

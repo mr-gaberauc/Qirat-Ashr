@@ -49,7 +49,8 @@
   try { DB = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
   DB = DB || {};
   DB.kids = DB.kids || []; DB.assignments = DB.assignments || []; DB.sessions = DB.sessions || []; DB.notes = DB.notes || [];
-  DB.pin = DB.pin || ''; DB.settings = Object.assign({ record: true, showHeard: true, engine: 'auto' }, DB.settings || {});
+  DB.pin = DB.pin || ''; DB.settings = Object.assign({ record: true, showHeard: true, engine: 'auto', pin: true, autoDel: false }, DB.settings || {});
+  DB.plans = DB.plans || [];
   DB.kids.forEach((k, i) => { if (!k.color) k.color = COLORS[i % COLORS.length]; });
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) { toast('تعذّر الحفظ على هذا الجهاز'); } };
 
@@ -65,17 +66,17 @@
   })();
 
   /* ---------------- المصحف ---------------- */
-  let Q = null, NAMES = [];
+  let Q = null, NAMES = [], IML = null;
   const surahName = (s) => NAMES[s - 1] || String(s);
   async function loadQuran() {
-    const [q, n] = await Promise.all([fetch('data/hafs.json').then((r) => r.json()), fetch('data/surahs.json').then((r) => r.json())]);
-    Q = q; NAMES = n;
+    const [q, n, im] = await Promise.all(['data/hafs.json', 'data/surahs.json', 'data/imlaei.json'].map((u) => fetch(u).then((r) => r.json())));
+    Q = q; NAMES = n; IML = im;
   }
   function ayatOf(r) {
     const out = [];
     Q.forEach((ayat, si) => ayat.forEach(([a, t, pg, jz]) => {
       const s = si + 1;
-      const ok = r.kind === 'surah' ? s >= r.from && s <= (r.to || r.from) : r.kind === 'juz' ? jz >= r.from && jz <= (r.to || r.from) : pg >= r.from && pg <= (r.to || r.from);
+      const ok = r.kind === 'ayat' ? s === r.s && a >= r.from && a <= r.to : r.kind === 'surah' ? s >= r.from && s <= (r.to || r.from) : r.kind === 'juz' ? jz >= r.from && jz <= (r.to || r.from) : pg >= r.from && pg <= (r.to || r.from);
       if (ok) out.push({ s, a, t, pg, jz });
     }));
     return out;
@@ -87,7 +88,9 @@
     const pages = [];
     let cur = null;
     for (const ay of ayatOf(r)) {
-      if (!cur || cur.page !== ay.pg) { cur = { page: ay.pg, juz: ay.jz, items: [], words: [], ayahEnd: [], wordAyah: [], segs: [] }; pages.push(cur); }
+      if (!cur || cur.page !== ay.pg) { cur = { page: ay.pg, juz: ay.jz, items: [], words: [], keys: [], ayahEnd: [], wordAyah: [], segs: [] }; pages.push(cur); }
+      const ik = (IML[ay.s - 1][ay.a - 1] || '').split(' ');
+      let wi = 0;
       const last = cur.segs[cur.segs.length - 1];
       if (last && last.s === ay.s) last.to = ay.a; else cur.segs.push({ s: ay.s, from: ay.a, to: ay.a });
       if (ay.a === 1) { cur.items.push({ type: 'sh', s: ay.s }); if (ay.s !== 1 && ay.s !== 9) cur.items.push({ type: 'bsm' }); }
@@ -95,11 +98,11 @@
       for (const w of ay.t.replace(/\xa0[٠-٩]+$/, '').split(/[\s\xa0]+/)) {
         if (!w) continue;
         if (!E.keyOf(w)) { pre += w + ' '; continue; }
-        cur.items.push({ type: 'w', i: cur.words.length, text: pre + w });
-        cur.words.push(w); cur.ayahEnd.push(false); cur.wordAyah.push([ay.s, ay.a]); pre = '';
+        cur.items.push({ type: 'w', i: cur.words.length, text: pre + w, s: ay.s, a: ay.a });
+        cur.words.push(w); cur.keys.push(ik[wi++] || w); cur.ayahEnd.push(false); cur.wordAyah.push([ay.s, ay.a]); pre = '';
       }
       if (cur.ayahEnd.length) cur.ayahEnd[cur.ayahEnd.length - 1] = true;
-      cur.items.push({ type: 'n', a: ay.a });
+      cur.items.push({ type: 'n', a: ay.a, s: ay.s });
     }
     return (pageCache[k] = pages);
   }
@@ -119,23 +122,25 @@
   }
   const sessionSegs = (s) => s.pages.reduce((a, p) => a.concat(p.segs || []), []);
   function rangeTitle(r) {
+    if (r.kind === 'ayat') return 'سورة ' + surahName(r.s) + ' ' + ar(r.from) + (r.to > r.from ? '–' + ar(r.to) : '');
     if (r.kind === 'surah') return r.to && r.to !== r.from ? 'من سورة ' + surahName(r.from) + ' إلى سورة ' + surahName(r.to) : 'سورة ' + surahName(r.from);
     if (r.kind === 'juz') return r.to && r.to !== r.from ? 'الأجزاء ' + ar(r.from) + '–' + ar(r.to) : 'الجزء ' + ar(r.from);
     return r.to && r.to !== r.from ? 'الصفحات ' + ar(r.from) + '–' + ar(r.to) : 'الصفحة ' + ar(r.from);
   }
   function rangeSpan(r) {
     const ay = ayatOf(r); if (!ay.length) return '';
+    if (r.kind === 'ayat') return ar(ay.length) + ' آيات';
     const a = ay[0], b = ay[ay.length - 1];
     if (r.kind === 'surah' && a.a === 1 && b.a === Q[b.s - 1].length) return ar(buildPages(r).length) + ' صفحة';
     return a.s === b.s ? 'سورة ' + surahName(a.s) + ' ' + ar(a.a) + '–' + ar(b.a) : 'من ' + surahName(a.s) + ' ' + ar(a.a) + ' إلى ' + surahName(b.s) + ' ' + ar(b.a);
   }
-  function pageHTML(page, states) {
+  function pageHTML(page, states, extra) {
     let h = '';
     for (const it of page.items) {
       if (it.type === 'sh') h += '<div class="sh">سورة ' + esc(surahName(it.s)) + '</div>';
       else if (it.type === 'bsm') h += '<div class="bsm">بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ</div>';
-      else if (it.type === 'n') h += '<span class="num">' + ar(it.a) + '</span> ';
-      else h += '<span class="w s' + (states ? states[it.i] : 0) + '" data-i="' + it.i + '">' + esc(it.text) + '</span> ';
+      else if (it.type === 'n') h += '<span class="num" data-s="' + it.s + '" data-a="' + it.a + '">' + ar(it.a) + '</span> ';
+      else h += (extra && extra[it.i] ? '<span class="xtra">+</span>' : '') + '<span class="w s' + (states ? states[it.i] : 0) + '" data-i="' + it.i + '" data-a="' + it.a + '">' + esc(it.text) + '</span> ';
     }
     return h;
   }
@@ -252,9 +257,12 @@
     app.innerHTML =
       '<div class="hero"><div class="bar"><button class="ibtn" id="back">' + ic('back') + '</button><div class="grow"><p style="margin:0">السلام عليكم</p><h1>' + esc(kid.name) + '</h1></div>' + avatar(kid, 'lg') + '</div>' +
       '<div class="stats"><div class="stat"><b>' + ar(week) + '</b><span>صفحة هذا الأسبوع</span></div><div class="stat"><b>' + ar(streak(kidId)) + '</b><span>أيام متتالية</span></div><div class="stat"><b>' + (acc ? ar(acc) + '٪' : '—') + '</b><span>متوسط الدقة</span></div></div></div>' +
-      '<div class="wrap"><div class="h2">أورادك</div>' + (cards || '<div class="card empty">' + ic('book') + '<div>لا يوجد وِرد بعد. اطلب من ولي أمرك تحديد وِرد المراجعة، أو سمِّع سورة تختارها.</div></div>') +
-      '<div class="h2">تسميع حر</div><button class="btn soft block" id="free">' + ic('book') + 'اختر سورة وسمِّعها</button></div>';
+      '<div class="wrap">' + (DB.plans.filter((x) => x.kidId === kidId && !x.stopped).map((x) => '<div class="h2">خطة الحفظ</div>' + planCard(x, true)).join('')) + '<div class="h2">أوراد المراجعة</div>' + (cards || '<div class="card empty">' + ic('book') + '<div>لا يوجد وِرد بعد. اطلب من ولي أمرك تحديد وِرد المراجعة، أو سمِّع سورة تختارها.</div></div>') +
+      '<div class="h2">تسميع حر واستماع</div><div class="two"><button class="btn soft" id="free">' + ic('mic') + 'سمِّع سورة</button><button class="btn soft" id="lis">' + ic('head') + 'استمع واحفظ</button></div></div>';
     $('back').onclick = home;
+    $('lis').onclick = () => pickListen(kidId);
+    app.querySelectorAll('[data-lp]').forEach((b) => (b.onclick = () => { const pl = DB.plans.find((x) => x.id === b.dataset.lp), r = portionOf(pl); listen({ range: r, title: 'حفظ: ' + rangeTitle(r), back: () => kidHome(kidId), recite: () => recitePlan(kidId, pl) }); }));
+    app.querySelectorAll('[data-rp]').forEach((b) => (b.onclick = () => recitePlan(kidId, DB.plans.find((x) => x.id === b.dataset.rp))));
     $('free').onclick = () => pickSurah((s, mode) => startRecite({ kidId, range: { kind: 'surah', from: s }, mode, title: 'سورة ' + surahName(s) }));
     app.querySelectorAll('[data-start]').forEach((b) => (b.onclick = () => {
       const a = DB.assignments.find((x) => x.id === b.dataset.start), st = asgStatus(a);
@@ -263,9 +271,9 @@
     }));
   }
 
-  function pickSurah(cb) {
+  function pickSurah(cb, noMode) {
     let mode = 'hidden';
-    openModal('<h2>اختر السورة</h2><div class="seg" style="margin-bottom:12px"><button data-m="hidden" class="on">' + ic('eyeOff') + 'من الحفظ</button><button data-m="visible">' + ic('eye') + 'نظرًا</button></div>' +
+    openModal('<h2>اختر السورة</h2><div class="seg" style="margin-bottom:12px' + (noMode ? ';display:none' : '') + '"><button data-m="hidden" class="on">' + ic('eyeOff') + 'من الحفظ</button><button data-m="visible">' + ic('eye') + 'نظرًا</button></div>' +
       '<input id="sq" class="search" placeholder="ابحث باسم السورة"><div class="sl">' +
       NAMES.map((n, i) => '<button data-s="' + (i + 1) + '" data-n="' + esc(E.keyOf(n)) + '"><span class="n">' + ar(i + 1) + '</span>' + esc(n) + '<span class="meta">' + ar(Q[i].length) + ' آية</span></button>').join('') + '</div>', (sh) => {
       sh.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { mode = b.dataset.m; sh.querySelectorAll('[data-m]').forEach((x) => x.classList.toggle('on', x === b)); }));
@@ -289,6 +297,7 @@
       await Nat.addListener('level', (d) => { const m = $('micBtn'); if (m) m.style.setProperty('--lv', d.v); }),
       await Nat.addListener('state', (d) => {
         if (!R) return;
+        if (d.status === 'left-app') return leftApp();
         if (d.status === 'silent') { R.silent = true; toast('تنبيه: الجهاز لا يرسل صوتًا للتسجيل', 4000); }
         else if (d.error === 'network') toast('التعرف على الصوت يحتاج اتصالًا بالإنترنت');
         else if (d.error === 'not-allowed') { stopListening(); micHelp('لم يُسمح باستخدام الميكروفون.'); }
@@ -296,6 +305,21 @@
       }),
     ];
   }
+  // خرج الطفل من التطبيق أثناء التسميع
+  function leftApp() {
+    if (!R || !R.listening) return;
+    R.listening = false;
+    (R.session.events = R.session.events || []).push({ t: 'left', at: Date.now(), page: R.pages[R.pi].page });
+    save();
+    if (!Nat) { if (R.rec) { try { R.rec.onend = null; R.rec.abort(); } catch (e) {} R.rec = null; } if (R.recorder && R.recorder.state === 'recording') try { R.recorder.pause(); } catch (e) {} }
+    dock();
+    R.warn = true;
+  }
+  function backToApp() {
+    if (R && R.warn) { R.warn = false; openModal('<h2>توقف التسميع</h2><p class="note warn">خرجت من التطبيق أثناء التسميع، فتوقف التسجيل وسيرى ولي أمرك ذلك.</p><button class="btn block" id="okW">متابعة</button>', () => { $('okW').onclick = closeModal; }); }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) leftApp(); else backToApp(); });
+  if (NATIVE && CAP.Plugins.App) CAP.Plugins.App.addListener('appStateChange', (st) => { if (!st.isActive) leftApp(); else backToApp(); });
   const heard = (t) => { if (DB.settings.showHeard && $('heard')) $('heard').textContent = t; };
   const clipId = (page) => R.sessionId + '_' + page;
 
@@ -380,9 +404,11 @@
     let pages = buildPages(o.range);
     if (o.onlyPages && o.onlyPages.length) pages = pages.filter((p) => o.onlyPages.includes(p.page));
     if (!pages.length) return toast('لا توجد صفحات في هذا النطاق');
-    const session = { id: uid(), kidId: o.kidId, assignmentId: o.assignmentId || null, title: o.title, range: o.range, mode: o.mode, startedAt: Date.now(), pages: [], submitted: false };
+    stopListen();
+    const session = { id: uid(), kidId: o.kidId, planId: o.planId || null, assignmentId: o.assignmentId || null, title: o.title, range: o.range, mode: o.mode, startedAt: Date.now(), pages: [], submitted: false };
     DB.sessions.push(session); save();
     R = { session, sessionId: session.id, pages, pi: 0, mode: o.mode, engine: engineOn() ? 'speech' : 'manual', listening: false, kidId: o.kidId, seg: 0 };
+    if (Nat && DB.settings.pin) Nat.pin({ on: true }).catch(() => {});
     BACK = () => finishRecite();
     app.innerHTML =
       '<div class="rc-top"><div class="bar"><button class="ibtn light" id="rcBack">' + ic('back') + '</button><div class="grow"><div class="rc-title" id="rcT"></div><div class="rc-meta" id="rcM"></div></div>' +
@@ -410,8 +436,8 @@
   }
   function counters() {
     let ok = 0, err = 0;
-    R.session.pages.forEach((p) => { ok += p.summary.ok + (p.summary.manual || 0); err += p.summary.skip + p.summary.doubt; });
-    if (R.matcher) R.matcher.state.forEach((s) => { if (s === 1 || s === 5) ok++; else if (s === 3 || s === 4) err++; });
+    R.session.pages.forEach((p) => { ok += p.summary.ok + (p.summary.manual || 0); err += p.summary.skip + (p.summary.wrong || 0) + (p.summary.extra || 0); });
+    if (R.matcher) { R.matcher.state.forEach((s) => { if (s === 1 || s === 5) ok++; else if (s === 3 || s === 7) err++; }); for (const k in R.matcher.extra) err += R.matcher.extra[k].length; }
     return { ok, err };
   }
   function loadPage(pi) {
@@ -435,7 +461,7 @@
       if (c) { c.classList.add('cur'); const r = c.getBoundingClientRect(); if (r.bottom > innerHeight - 200 || r.top < 110) scrollBy({ top: r.top - innerHeight / 3, behavior: 'smooth' }); }
       meta();
     };
-    R.matcher = new E.Matcher(page.words, {
+    R.matcher = new E.Matcher(page.words, page.keys, {
       onChange: (i, st) => { const el = spans[i]; if (!el) return; if (st === 'doubt-pending') return el.classList.add('dp'); el.className = 'w s' + st; cur(); },
       onDone: () => pageDone(),
     });
@@ -446,7 +472,7 @@
   function pageResult(partial) {
     const page = R.pages[R.pi];
     const upto = partial ? R.matcher.pos - 1 : page.words.length - 1;
-    const r = { page: page.page, at: Date.now(), states: R.matcher.state.slice(), summary: R.matcher.summary(), engine: R.engine, segs: readSegs(page, upto) };
+    const r = { page: page.page, at: Date.now(), states: R.matcher.state.slice(), heard: Object.assign({}, R.matcher.heard), extra: Object.assign({}, R.matcher.extra), summary: R.matcher.summary(), engine: R.engine, segs: readSegs(page, upto) };
     if (partial) r.partial = true;
     return r;
   }
@@ -484,9 +510,10 @@
     result(sess);
   }
   function stopRecite() {
+    stopListen();
     if (!R) return;
     const r = R; R = null;
-    if (Nat) { Nat.stop().then(() => Nat.closeClip()).catch(() => {}); }
+    if (Nat) { Nat.stop().then(() => Nat.closeClip()).catch(() => {}); if (DB.settings.pin) Nat.pin({ on: false }).catch(() => {}); }
     if (r.rec) { try { r.rec.onend = null; r.rec.abort(); } catch (e) {} }
     if (r.recorder) { try { r.recorder.stop(); } catch (e) {} }
     if (r.stream) r.stream.getTracks().forEach((t) => t.stop());
@@ -495,7 +522,9 @@
   /* ================= النتيجة ================= */
   function chips(sm) {
     let h = '';
+    if (sm.wrong) h += '<span class="chip r">قرأها خطأ ' + ar(sm.wrong) + '</span>';
     if (sm.skip) h += '<span class="chip r">متروكة ' + ar(sm.skip) + '</span>';
+    if (sm.extra) h += '<span class="chip r">زيادة ' + ar(sm.extra) + '</span>';
     if (sm.doubt) h += '<span class="chip o">تعثّر ' + ar(sm.doubt) + '</span>';
     if (sm.hint) h += '<span class="chip b">تلميح ' + ar(sm.hint) + '</span>';
     if (sm.manual) h += '<span class="chip">يدوي ' + ar(sm.manual) + '</span>';
@@ -514,6 +543,148 @@
       sess.pages.map((p) => '<div class="card pr"><div class="pn">' + ar(p.page) + '</div><div class="grow"><div style="font-weight:700">' + esc(segsText(p.segs)) + (p.partial ? ' <span class="chip y">لم تكتمل</span>' : '') + '</div><div class="btns" style="margin-top:6px">' + chips(p.summary) + '</div></div><div class="ps">' + ar(p.summary.score) + '٪</div></div>').join('') +
       '<button class="btn block" id="done" style="margin-top:8px">تم</button></div>';
     $('done').onclick = () => kidHome(sess.kidId);
+  }
+
+  /* ================= الحفظ: خطة واستماع ================= */
+  const RECITERS = [
+    { id: 'Minshawy_Murattal_128kbps', name: 'المنشاوي (مرتل)' },
+    { id: 'Minshawy_Mujawwad_192kbps', name: 'المنشاوي (مجود)' },
+    { id: 'Husary_Muallim_128kbps', name: 'الحصري (المصحف المعلم)' },
+    { id: 'Husary_128kbps', name: 'الحصري (مرتل)' },
+    { id: 'Husary_128kbps_Mujawwad', name: 'الحصري (مجود)' },
+    { id: 'Abdul_Basit_Murattal_192kbps', name: 'عبد الباسط (مرتل)' },
+    { id: 'Abdul_Basit_Mujawwad_128kbps', name: 'عبد الباسط (مجود)' },
+    { id: 'mahmoud_ali_al_banna_32kbps', name: 'محمود علي البنا' },
+  ];
+  const pad3 = (n) => String(n).padStart(3, '0');
+  const ayahUrl = (rid, s, a) => 'https://everyayah.com/data/' + rid + '/' + pad3(s) + pad3(a) + '.mp3';
+  const surahLen = (s) => Q[s - 1].length;
+  function portionOf(pl) { return { kind: 'ayat', s: pl.s, from: pl.a, to: Math.min(surahLen(pl.s), pl.a + pl.per - 1) }; }
+  // بعد اعتماد كل صفحات جلسة حفظ: ننتقل للمقدار التالي
+  function planProgress(sess) {
+    if (!sess.planId) return;
+    const pl = DB.plans.find((x) => x.id === sess.planId); if (!pl || pl.done) return;
+    if (!sess.pages.length || sess.pages.some((p) => p.partial || p.decision !== 'approved')) return;
+    const r = sess.range; if (r.s !== pl.s || r.from !== pl.a) return;
+    pl.history = (pl.history || []).concat([{ s: r.s, from: r.from, to: r.to, at: Date.now() }]);
+    if (r.to < surahLen(r.s)) pl.a = r.to + 1;
+    else { const ns = pl.dir === 'back' ? r.s - 1 : r.s + 1; if (ns < 1 || ns > 114) pl.done = true; else { pl.s = ns; pl.a = 1; } }
+  }
+  const memorized = (pl) => (pl.history || []).reduce((a, h) => a + h.to - h.from + 1, 0);
+
+  let L = null; // مشغل الاستماع
+  function listen(o) {
+    stopRecite(); stopListen();
+    const ay = ayatOf(o.range); if (!ay.length) return;
+    const st = Object.assign({ rid: RECITERS[0].id, speed: 1, repA: 3, repR: 1 }, DB.listen || {});
+    L = { o, ay, i: 0, rep: 1, rangeRep: 1, playing: false, audio: new Audio(), st };
+    L.audio.preload = 'auto';
+    BACK = () => { stopListen(); o.back(); };
+    app.innerHTML =
+      '<div class="rc-top"><div class="bar"><button class="ibtn light" id="lBack">' + ic('back') + '</button><div class="grow"><div class="rc-title">' + esc(o.title) + '</div><div class="rc-meta" id="lM"></div></div></div><div class="track"><i id="ltrk"></i></div></div>' +
+      '<div class="page"><div class="page-in"><div class="pg-meta"><span id="pgS"></span><span id="pgJ"></span></div><div class="quran show" id="quran"></div><div class="pg-num"><span id="pgN"></span></div></div></div>' +
+      '<div class="lctl"><div class="field"><label>القارئ</label><select id="rid">' + RECITERS.map((r) => '<option value="' + r.id + '"' + (r.id === st.rid ? ' selected' : '') + '>' + esc(r.name) + '</option>').join('') + '</select></div>' +
+      '<div class="field"><label>السرعة</label><div class="seg" id="spd">' + [0.5, 0.75, 1, 1.25, 1.5].map((v) => '<button data-v="' + v + '">' + ar(v) + '×</button>').join('') + '</div></div>' +
+      '<div class="field"><label>تكرار كل آية</label><div class="seg" id="ra">' + [1, 3, 5, 10, 0].map((v) => '<button data-v="' + v + '">' + (v ? ar(v) : '∞') + '</button>').join('') + '</div></div>' +
+      '<div class="field"><label>تكرار المقطع كله</label><div class="seg" id="rr">' + [1, 2, 3, 0].map((v) => '<button data-v="' + v + '">' + (v ? ar(v) : '∞') + '</button>').join('') + '</div></div>' +
+      (o.recite ? '<button class="btn soft block" id="goRec">' + ic('mic') + 'جاهز؟ سمِّع الآن</button>' : '') + '</div>' +
+      '<div class="spacer"></div><div class="dock"><button class="dk" id="lPrev"><span>' + ic('back') + '</span><span>السابقة</span></button><div class="micw"><button class="mic" id="lPlay"></button><div class="mic-st" id="lSt"></div></div><button class="dk" id="lNext"><span>' + ic('chev') + '</span><span>التالية</span></button></div>';
+    $('lBack').onclick = BACK;
+    const segs = (id, key) => { const el = $(id); const mark = () => el.querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.v === L.st[key])); mark();
+      el.querySelectorAll('button').forEach((b) => (b.onclick = () => { L.st[key] = +b.dataset.v; DB.listen = L.st; save(); mark(); if (key === 'speed') L.audio.playbackRate = L.st.speed; lmeta(); })); };
+    segs('spd', 'speed'); segs('ra', 'repA'); segs('rr', 'repR');
+    $('rid').onchange = () => { L.st.rid = $('rid').value; DB.listen = L.st; save(); if (L.playing) playAyah(); };
+    $('lPlay').onclick = () => (L.playing ? pauseL() : playAyah());
+    $('lPrev').onclick = () => { L.i = Math.max(0, L.i - 1); L.rep = 1; playAyah(); };
+    $('lNext').onclick = () => { L.i = Math.min(L.ay.length - 1, L.i + 1); L.rep = 1; playAyah(); };
+    if ($('goRec')) $('goRec').onclick = () => { stopListen(); o.recite(); };
+    L.audio.onended = () => {
+      if (!L) return;
+      if (L.bsm) { L.bsm = false; return playAyah(true); }
+      if (!L.st.repA || L.rep < L.st.repA) { L.rep++; return playAyah(true); }
+      L.rep = 1;
+      if (L.i + 1 < L.ay.length) { L.i++; return playAyah(); }
+      if (!L.st.repR || L.rangeRep < L.st.repR) { L.rangeRep++; L.i = 0; return playAyah(); }
+      L.i = 0; L.rangeRep = 1; pauseL(); toast('انتهى الاستماع، بارك الله فيك');
+    };
+    L.audio.onerror = () => { if (L && L.playing) { pauseL(); toast('تعذّر تشغيل التلاوة. تأكد من الاتصال بالإنترنت'); } };
+    showAyah(); lbtn();
+  }
+  function lmeta() {
+    if (!L || !$('lM')) return;
+    const a = L.ay[L.i];
+    $('lM').textContent = 'آية ' + ar(a.a) + ' · ' + ar(L.i + 1) + ' من ' + ar(L.ay.length) + (L.st.repA !== 1 ? ' · التكرار ' + ar(L.rep) + (L.st.repA ? '/' + ar(L.st.repA) : '') : '');
+    $('ltrk').style.width = ((L.i + 1) / L.ay.length) * 100 + '%';
+  }
+  function showAyah() {
+    const a = L.ay[L.i];
+    if (L.page !== a.pg) {
+      L.page = a.pg;
+      const pg = buildPages({ kind: 'pages', from: a.pg, to: a.pg })[0];
+      $('quran').innerHTML = pageHTML(pg, null);
+      $('pgS').textContent = pg.segs.map((g) => 'سورة ' + surahName(g.s)).join(' · ');
+      $('pgJ').textContent = 'الجزء ' + ar(pg.juz); $('pgN').textContent = ar(pg.page);
+      $('quran').querySelectorAll('.w,.num').forEach((w) => (w.onclick = () => { const s2 = +(w.dataset.s || pg.wordAyah[+w.dataset.i][0]), a2 = +w.dataset.a; const k = L.ay.findIndex((x) => x.s === s2 && x.a === a2); if (k >= 0) { L.i = k; L.rep = 1; playAyah(); } }));
+    }
+    $('quran').querySelectorAll('.hl').forEach((x) => x.classList.remove('hl'));
+    const pg = buildPages({ kind: 'pages', from: a.pg, to: a.pg })[0];
+    let first = null;
+    $('quran').querySelectorAll('.w').forEach((w) => { const [s2, a2] = pg.wordAyah[+w.dataset.i]; if (s2 === a.s && a2 === a.a) { w.classList.add('hl'); first = first || w; } });
+    $('quran').querySelectorAll('.num').forEach((n) => { if (+n.dataset.s === a.s && +n.dataset.a === a.a) n.classList.add('hl'); });
+    if (first) { const r = first.getBoundingClientRect(); if (r.top < 110 || r.bottom > innerHeight - 220) scrollBy({ top: r.top - innerHeight / 3, behavior: 'smooth' }); }
+    lmeta();
+  }
+  function playAyah(same) {
+    if (!L) return;
+    const a = L.ay[L.i];
+    if (!same) showAyah(); else lmeta();
+    const bsm = !same && a.a === 1 && a.s !== 1 && a.s !== 9 && !L.bsmDone;
+    L.bsm = bsm; if (bsm) L.bsmDone = true;
+    if (a.a !== 1) L.bsmDone = false;
+    L.audio.src = bsm ? ayahUrl(L.st.rid, 1, 1) : ayahUrl(L.st.rid, a.s, a.a);
+    L.audio.playbackRate = L.st.speed;
+    L.playing = true; lbtn();
+    L.audio.play().catch(() => { pauseL(); toast('تعذّر تشغيل التلاوة'); });
+  }
+  function pauseL() { if (!L) return; L.playing = false; try { L.audio.pause(); } catch (e) {} lbtn(); }
+  function lbtn() { if (!L || !$('lPlay')) return; $('lPlay').innerHTML = L.playing ? '<svg viewBox="0 0 24 24">' + P.pause + '</svg>' : '<svg class="i" viewBox="0 0 24 24" style="width:34px;height:34px"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>'; $('lSt').textContent = L.playing ? 'يُتلى الآن' : 'استمع'; }
+  function stopListen() { if (!L) return; try { L.audio.pause(); L.audio.src = ''; } catch (e) {} L = null; }
+
+  function planCard(pl, forKid) {
+    const kid = kidById(pl.kidId);
+    if (pl.done) return '<div class="card"><h3>خطة الحفظ</h3><p class="sub">أتمّ الخطة، بارك الله فيه. حفظ ' + ar(memorized(pl)) + ' آية.</p></div>';
+    const r = portionOf(pl);
+    const pend = DB.sessions.some((x) => x.planId === pl.id && x.submitted && x.range.from === r.from && x.range.s === r.s && x.pages.some((p) => !p.decision));
+    return '<div class="card plan"><div class="row"><div class="grow"><div class="sub">' + (forKid ? 'حفظ اليوم' : esc(kid ? kid.name : '') + ' · ' + ar(pl.per) + ' آيات يوميًا') + '</div><h3>' + esc(rangeTitle(r)) + '</h3></div><div class="chip g">حفظ ' + ar(memorized(pl)) + ' آية</div></div>' +
+      (forKid ? (pend ? '<p class="note" style="margin:12px 0 0">سمّعت حفظ اليوم، وهو الآن عند ولي أمرك.</p>' : '<div class="two" style="margin-top:12px"><button class="btn soft" data-lp="' + pl.id + '">' + ic('head') + 'استمع واحفظ</button><button class="btn" data-rp="' + pl.id + '">' + ic('mic') + 'سمِّع</button></div>')
+        : '<div class="btns" style="margin-top:10px"><button class="btn sm line" data-pdel="' + pl.id + '">إيقاف الخطة</button></div>') + '</div>';
+  }
+  function recitePlan(kidId, pl) {
+    const r = portionOf(pl);
+    startRecite({ kidId, range: r, mode: pl.mode || 'hidden', title: 'حفظ: ' + rangeTitle(r), planId: pl.id });
+  }
+  function newPlan() {
+    const sOpts = NAMES.map((n, i) => '<option value="' + (i + 1) + '">' + ar(i + 1) + ' – ' + esc(n) + '</option>').join('');
+    let dir = 'fwd';
+    openModal('<h2>خطة حفظ جديدة</h2><div class="field"><label>الابن</label><select id="pK">' + DB.kids.map((k) => '<option value="' + k.id + '">' + esc(k.name) + '</option>').join('') + '</select></div>' +
+      '<div class="two"><div class="field"><label>يبدأ من سورة</label><select id="pS">' + sOpts + '</select></div><div class="field"><label>من آية</label><input type="number" id="pA" min="1" value="1"></div></div>' +
+      '<div class="field"><label>مقدار الحفظ اليومي (آيات)</label><div class="seg" id="pPer">' + [2, 3, 5, 7, 10, 15].map((v) => '<button data-v="' + v + '"' + (v === 5 ? ' class="on"' : '') + '>' + ar(v) + '</button>').join('') + '</div></div>' +
+      '<div class="field"><label>بعد إتمام السورة</label><div class="seg" id="pDir"><button data-v="fwd" class="on">السورة التالية</button><button data-v="back">السورة السابقة (من الناس صعودًا)</button></div></div>' +
+      '<button class="btn block" id="pOk">حفظ الخطة</button>', (sh) => {
+      let per = 5;
+      sh.querySelectorAll('#pPer button').forEach((b) => (b.onclick = () => { per = +b.dataset.v; sh.querySelectorAll('#pPer button').forEach((x) => x.classList.toggle('on', x === b)); }));
+      sh.querySelectorAll('#pDir button').forEach((b) => (b.onclick = () => { dir = b.dataset.v; sh.querySelectorAll('#pDir button').forEach((x) => x.classList.toggle('on', x === b)); }));
+      $('pS').onchange = () => { if (+$('pS').value >= 78) { dir = 'back'; sh.querySelectorAll('#pDir button').forEach((x) => x.classList.toggle('on', x.dataset.v === 'back')); } };
+      $('pOk').onclick = () => {
+        const s2 = +$('pS').value, a2 = Math.min(Math.max(1, +$('pA').value || 1), surahLen(s2));
+        DB.plans = DB.plans.filter((x) => !(x.kidId === $('pK').value && !x.done && !x.stopped));
+        DB.plans.push({ id: uid(), kidId: $('pK').value, s: s2, a: a2, per, dir, mode: 'hidden', createdAt: Date.now(), history: [] });
+        save(); closeModal(); toast('تم حفظ خطة الحفظ'); parent('plan');
+      };
+    });
+  }
+  function pickListen(kidId) {
+    pickSurah((s2) => listen({ range: { kind: 'surah', from: s2 }, title: 'سورة ' + surahName(s2), back: () => kidHome(kidId), recite: () => startRecite({ kidId, range: { kind: 'surah', from: s2 }, mode: 'hidden', title: 'سورة ' + surahName(s2) }) }), true);
   }
 
   /* ================= ولي الأمر ================= */
@@ -542,7 +713,7 @@
   function sessCard(s) {
     const kid = kidById(s.kidId), waiting = s.pages.filter((p) => !p.decision).length;
     return '<div class="card"><div class="row">' + avatar(kid, 'sm') + '<div class="grow"><h3>' + esc(kid ? kid.name : '—') + '</h3><div class="sub">' + esc(whenText(s.startedAt)) + '</div></div><div class="ps">' + ar(avgScore(s)) + '٪</div></div>' +
-      '<div style="margin:10px 0 6px;font-weight:700">' + esc(segsText(sessionSegs(s), true)) + '</div><div class="btns"><span class="chip">' + ar(s.pages.length) + ' صفحة</span>' + (waiting ? '<span class="chip y">بانتظارك ' + ar(waiting) + '</span>' : '<span class="chip g">تمت المراجعة</span>') + '</div>' +
+      '<div style="margin:10px 0 6px;font-weight:700">' + esc(segsText(sessionSegs(s), true)) + '</div><div class="btns"><span class="chip">' + ar(s.pages.length) + ' صفحة</span>' + ((s.events || []).length ? '<span class="chip o">خرج من التطبيق ' + ar(s.events.length) + '</span>' : '') + (waiting ? '<span class="chip y">بانتظارك ' + ar(waiting) + '</span>' : '<span class="chip g">تمت المراجعة</span>') + '</div>' +
       '<button class="btn block ' + (waiting ? '' : 'line') + '" style="margin-top:12px" data-s="' + s.id + '">' + (waiting ? ic('head') + 'استمع واعتمد' : 'عرض') + '</button></div>';
   }
   function tReview(el) {
@@ -552,10 +723,11 @@
     el.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => review(b.dataset.s)));
   }
   function recalc(p) {
-    const sm = { total: p.states.length, ok: 0, hint: 0, skip: 0, doubt: 0, manual: 0, parentErr: 0 };
-    p.states.forEach((s) => { if (s === 1) sm.ok++; else if (s === 2) sm.hint++; else if (s === 3) sm.skip++; else if (s === 4) sm.doubt++; else if (s === 5) sm.manual++; else if (s === 6) sm.parentErr++; });
+    const sm = { total: p.states.length, ok: 0, hint: 0, skip: 0, doubt: 0, manual: 0, parentErr: 0, wrong: 0, extra: 0 };
+    p.states.forEach((s) => { if (s === 1) sm.ok++; else if (s === 2) sm.hint++; else if (s === 3) sm.skip++; else if (s === 4) sm.doubt++; else if (s === 5) sm.manual++; else if (s === 6) sm.parentErr++; else if (s === 7) sm.wrong++; });
+    for (const k in p.extra || {}) sm.extra += p.extra[k].length;
     sm.unread = p.states.filter((s) => s === 0).length;
-    sm.score = sm.total ? Math.round(((sm.ok + sm.manual + sm.doubt * 0.5) / sm.total) * 100) : 0;
+    sm.score = E.scoreOf(sm);
     p.summary = sm;
   }
   function review(id) {
@@ -565,6 +737,7 @@
     app.innerHTML =
       '<div class="hero"><div class="bar"><button class="ibtn" id="back">' + ic('back') + '</button><div class="grow"><h1>' + esc(kid ? kid.name : '') + '</h1><p>' + esc(segsText(sessionSegs(s), true)) + '</p></div>' + avatar(kid, 'lg') + '</div></div>' +
       '<div class="wrap"><p class="note">استمع لتسجيل كل صفحة. الكلمات <b style="color:var(--red)">الحمراء</b> متروكة، و<b style="color:var(--orange)">البرتقالية</b> تعثّر فيها، و<b style="color:var(--blue)">الزرقاء</b> بتلميح. اضغط على أي كلمة لتعليمها خطأً أو إلغاء ذلك.</p>' +
+      ((s.events || []).length ? '<p class="note warn" style="margin-top:10px"><b>تنبيه:</b> خرج من التطبيق ' + ar(s.events.length) + ' مرة أثناء التسميع (' + s.events.map((e) => 'صفحة ' + ar(e.page)).join('، ') + '). توقف التسجيل في كل مرة.</p>' : '') +
       '<button class="btn gold block" id="apAll" style="margin:4px 0 14px">' + ic('check') + 'اعتماد كل الصفحات</button><div id="pl"></div></div>';
     $('back').onclick = () => parent('review');
     s.pages.forEach((p) => {
@@ -574,14 +747,15 @@
       let open = false;
       const draw = () => {
         c.innerHTML = '<div class="pr"><div class="pn">' + ar(p.page) + '</div><div class="grow"><div style="font-weight:700">' + esc(segsText(p.segs)) + (p.partial ? ' <span class="chip y">لم تكتمل</span>' : '') + '</div><div class="btns" style="margin-top:6px">' + chips(p.summary) + '</div></div><div class="ps">' + ar(p.summary.score) + '٪</div></div>' +
-          (p.audioPath || p.audioKey || p.audio ? '<audio controls preload="metadata"></audio>' : '<p class="note" style="margin:12px 0 0">لا يوجد تسجيل صوتي لهذه الصفحة</p>') +
-          '<details' + (open ? ' open' : '') + '><summary>' + ic('book', ' style="width:18px;height:18px"') + 'عرض الصفحة بالكلمات</summary><div class="quran rv">' + (pg ? pageHTML(pg, p.states) : '') + '</div></details>' +
+          (p.audioDeleted ? '<p class="note" style="margin:12px 0 0">حُذف التسجيل الصوتي، والنتيجة محفوظة.</p>' : p.audioPath || p.audioKey || p.audio ? '<audio controls preload="metadata"></audio><button class="lnk" data-del>حذف التسجيل فقط</button>' : '<p class="note" style="margin:12px 0 0">لا يوجد تسجيل صوتي لهذه الصفحة</p>') +
+          '<details' + (open ? ' open' : '') + '><summary>' + ic('book', ' style="width:18px;height:18px"') + 'عرض الصفحة بالكلمات</summary><div class="quran rv">' + (pg ? pageHTML(pg, p.states, p.extra) : '') + '</div></details>' +
           '<div class="btns" style="margin-top:12px">' + (p.decision === 'approved' ? '<span class="chip g">' + ic('check', ' style="width:14px;height:14px"') + 'معتمدة</span><button class="btn sm line" data-d="">تراجع</button>'
             : p.decision === 'redo' ? '<span class="chip r">مطلوب إعادتها</span><button class="btn sm line" data-d="">تراجع</button>'
               : '<button class="btn sm" data-d="approved">' + ic('check', ' style="width:18px;height:18px"') + 'اعتماد</button><button class="btn sm red" data-d="redo">' + ic('redo', ' style="width:18px;height:18px"') + 'يعيدها</button>') + '</div>';
         c.querySelector('details').ontoggle = (e) => { open = e.target.open; };
-        c.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { p.decision = b.dataset.d || undefined; save(); draw(); }));
-        c.querySelectorAll('.rv .w').forEach((w) => (w.onclick = () => { const i = +w.dataset.i; p.states[i] = p.states[i] === 6 ? 1 : 6; recalc(p); save(); open = true; draw(); }));
+        c.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { p.decision = b.dataset.d || undefined; if (p.decision === 'approved' && DB.settings.autoDel) deleteAudio(s, p); planProgress(s); save(); draw(); }));
+        c.querySelectorAll('.rv .w').forEach((w) => (w.onclick = () => wordSheet(p, +w.dataset.i, pg, () => { recalc(p); save(); open = true; draw(); })));
+        const del = c.querySelector('[data-del]'); if (del) del.onclick = () => { deleteAudio(s, p); save(); draw(); };
         const a = c.querySelector('audio');
         if (a) {
           if (p.audioPath) a.src = fileSrc(p.audioPath);
@@ -590,13 +764,33 @@
       };
       draw();
     });
-    $('apAll').onclick = () => { s.pages.forEach((p) => { if (!p.decision) p.decision = 'approved'; }); save(); toast('تم اعتماد الصفحات'); review(id); };
+    $('apAll').onclick = () => { s.pages.forEach((p) => { if (!p.decision) { p.decision = 'approved'; if (DB.settings.autoDel) deleteAudio(s, p); } }); planProgress(s); save(); toast('تم اعتماد الصفحات'); review(id); };
     DB.notes.forEach((n) => { if (n.sessionId === id) n.read = true; }); save();
+  }
+  const ST_NAME = { 0: 'لم يقرأها', 1: 'صحيحة', 2: 'بتلميح', 3: 'متروكة', 4: 'تعثّر ثم صحّح', 5: 'كُشفت يدويًا', 6: 'خطأ حدده ولي الأمر', 7: 'قرأها خطأ' };
+  function wordSheet(p, i, pg, after) {
+    const st = p.states[i], h = p.heard && p.heard[i], x = p.extra && p.extra[i];
+    openModal('<h2 class="quran" style="font-size:30px;text-align:center;margin-bottom:6px">' + esc(pg.words[i]) + '</h2><p style="text-align:center" class="sub">' + ST_NAME[st] + '</p>' +
+      (h ? '<p class="note">' + (st === 4 ? 'قال قبلها: ' : 'سمعه التطبيق: ') + '<b>' + esc(h) + '</b></p>' : '') + (x ? '<p class="note">زاد قبلها: <b>' + esc(x.join(' ')) + '</b></p>' : '') +
+      '<div class="btns" style="margin-top:12px"><button class="btn sm" id="wOk">' + ic('check', ' style="width:18px;height:18px"') + 'صحيحة</button><button class="btn sm red" id="wBad">خطأ</button><button class="btn sm line" id="wX">إغلاق</button></div>', () => {
+      $('wOk').onclick = () => { p.states[i] = 1; if (p.heard) delete p.heard[i]; if (p.extra) delete p.extra[i]; closeModal(); after(); };
+      $('wBad').onclick = () => { p.states[i] = 6; closeModal(); after(); };
+      $('wX').onclick = closeModal;
+    });
+  }
+  // يحذف الصوت فقط ويُبقي النتيجة
+  function deleteAudio(s, p) {
+    if (p.audioPath && Nat) Nat.deleteClip({ path: p.audioPath }).catch(() => {});
+    else audioDB.del(p.audioKey || s.id + ':' + p.page);
+    if (p.audioPath || p.audioKey || p.audio) p.audioDeleted = true;
+    delete p.audioPath; delete p.audioKey; delete p.audio;
   }
   function tPlan(el) {
     if (!DB.kids.length) { el.innerHTML = '<div class="card empty" style="margin-top:10px">' + ic('users') + '<div>أضف ابنًا أولًا من تبويب «الأبناء»</div></div>'; return; }
     const asgs = DB.assignments.filter((a) => !a.archived).sort((a, b) => b.createdAt - a.createdAt);
-    el.innerHTML = '<button class="btn block" id="newA" style="margin-top:6px">' + ic('plus') + 'وِرد مراجعة جديد</button><div class="h2">الأوراد الحالية</div>' +
+    const plans = DB.plans.filter((x) => !x.stopped);
+    el.innerHTML = '<div class="two" style="margin-top:6px"><button class="btn" id="newA">' + ic('plus') + 'وِرد مراجعة</button><button class="btn gold" id="newP">' + ic('plus') + 'خطة حفظ</button></div>' +
+      (plans.length ? '<div class="h2">خطط الحفظ</div>' + plans.map((x) => planCard(x, false)).join('') : '') + '<div class="h2">أوراد المراجعة</div>' +
       (asgs.map((a) => {
         const kid = kidById(a.kidId), st = asgStatus(a);
         return '<div class="card"><div class="row">' + avatar(kid, 'sm') + '<div class="grow"><h3>' + esc(a.title) + '</h3><div class="sub">' + esc(a.span || '') + '</div></div><button class="btn sm line" data-ar="' + a.id + '">أرشفة</button></div>' +
@@ -604,6 +798,8 @@
           '<div class="legend"><span>' + esc(kid ? kid.name : '') + '</span><span>' + esc(a.date) + '</span><span>' + (a.mode === 'visible' ? 'نظرًا' : 'من الحفظ') + '</span><span>معتمد ' + ar(st.approved) + ' · بانتظارك ' + ar(st.pending) + ' · من ' + ar(st.total) + '</span></div></div>';
       }).join('') || '<div class="card empty">' + ic('list') + '<div>لا توجد أوراد بعد</div></div>');
     $('newA').onclick = newAsg;
+    $('newP').onclick = newPlan;
+    el.querySelectorAll('[data-pdel]').forEach((b) => (b.onclick = () => { DB.plans.find((x) => x.id === b.dataset.pdel).stopped = true; save(); parent('plan'); }));
     el.querySelectorAll('[data-ar]').forEach((b) => (b.onclick = () => { DB.assignments.find((x) => x.id === b.dataset.ar).archived = true; save(); parent('plan'); }));
   }
   function newAsg() {
@@ -654,10 +850,27 @@
       sw('record', S.record, 'تسجيل صوت الطفل', 'لتستمع للمراجعة قبل الاعتماد') +
       sw('showHeard', S.showHeard, 'إظهار ما يسمعه التطبيق', 'سطر صغير أسفل الصفحة لمتابعة دقة التعرف') +
       sw('manual', S.engine === 'manual', 'الوضع اليدوي', 'بدون تعرف على الصوت: يكشف الطفل الكلمات بالضغط ويُسجَّل صوته') +
+      sw('pin', S.pin, 'قفل الشاشة أثناء التسميع', 'لا يستطيع الطفل فتح تطبيق آخر حتى ينهي التسميع') +
+      sw('autoDel', S.autoDel, 'حذف الصوت بعد الاعتماد', 'يُحذف التسجيل تلقائيًا عند اعتماد الصفحة، وتبقى النتيجة') +
+      '<div class="card"><h3 style="font-size:16px">التسجيلات الصوتية</h3><div class="sub" id="stor">جارٍ الحساب…</div><div class="btns" style="margin-top:10px"><button class="btn sm line" id="dApp">حذف صوت الصفحات المعتمدة</button><button class="btn sm line" id="dOld">حذف الأقدم من ٣٠ يومًا</button><button class="btn sm red" id="dAll">حذف كل التسجيلات</button></div><div class="sub" style="margin-top:8px">الحذف يمسح الصوت فقط؛ نتائج التسميع والسجل يبقيان.</div></div>' +
       '<div class="card"><h3 style="font-size:16px">رمز ولي الأمر</h3><div class="sub" style="margin-bottom:10px">' + (DB.pin ? 'مفعّل: لا يدخل الطفل لوحة ولي الأمر' : 'غير مفعّل') + '</div>' +
       '<div class="btns"><input id="pinIn" inputmode="numeric" maxlength="4" placeholder="٤ أرقام" class="search" style="flex:1;margin:0"><button class="btn sm" id="pinSet">حفظ</button>' + (DB.pin ? '<button class="btn sm red" id="pinDel">إلغاء</button>' : '') + '</div></div>' +
       '<p class="note">البيانات والتسجيلات محفوظة على هذا الجهاز. الإشعارات على موبايل ولي الأمر من جهاز الطفل تأتي في المرحلة التالية.</p>';
     el.querySelectorAll('[data-sw]').forEach((b) => (b.onclick = () => { const v = b.dataset.v === '1'; if (b.dataset.sw === 'manual') S.engine = v ? 'manual' : 'auto'; else S[b.dataset.sw] = v; save(); parent('set'); }));
+    const withAudio = () => DB.sessions.reduce((a, x) => a.concat(x.pages.filter((p) => p.audioPath || p.audioKey || p.audio).map((p) => [x, p])), []);
+    const showStor = async () => {
+      const list = withAudio(); let txt = ar(list.length) + ' صفحة مسجّلة';
+      try { if (Nat) { const r = await Nat.storage(); txt += ' · ' + ar((r.bytes / 1048576).toFixed(1)) + ' ميجابايت على الجهاز'; } else if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); txt += ' · نحو ' + ar(((e.usage || 0) / 1048576).toFixed(1)) + ' ميجابايت'; } } catch (e) {}
+      if ($('stor')) $('stor').textContent = txt;
+    };
+    const bulk = (pred, label) => { const list = withAudio().filter(([x, p]) => pred(x, p)); if (!list.length) return toast('لا توجد تسجيلات مطابقة');
+      openModal('<h2>' + label + '؟</h2><p class="note">سيُحذف صوت ' + ar(list.length) + ' صفحة. نتائج التسميع تبقى كما هي.</p><div class="btns"><button class="btn red" id="yes">حذف</button><button class="btn line" id="no">إلغاء</button></div>', () => {
+        $('no').onclick = closeModal; $('yes').onclick = () => { list.forEach(([x, p]) => deleteAudio(x, p)); save(); closeModal(); toast('تم الحذف'); showStor(); };
+      }); };
+    $('dApp').onclick = () => bulk((x, p) => p.decision === 'approved', 'حذف صوت الصفحات المعتمدة');
+    $('dOld').onclick = () => bulk((x) => Date.now() - x.startedAt > 30 * 864e5, 'حذف التسجيلات الأقدم من ٣٠ يومًا');
+    $('dAll').onclick = () => bulk(() => true, 'حذف كل التسجيلات');
+    showStor();
     $('pinSet').onclick = () => { const v = $('pinIn').value.replace(/[٠-٩]/g, (d) => AR.indexOf(d)).replace(/\D/g, ''); if (v.length !== 4) return toast('الرمز ٤ أرقام'); DB.pin = v; save(); toast('تم حفظ الرمز'); parent('set'); };
     if ($('pinDel')) $('pinDel').onclick = () => { DB.pin = ''; save(); parent('set'); };
   }
