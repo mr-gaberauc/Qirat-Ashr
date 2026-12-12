@@ -16,8 +16,20 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        // مفتاح ثابت من إعدادات المستودع السرية حتى تُثبَّت التحديثات فوق النسخة القديمة دون مسح بيانات الطفل
+        tasmee {
+            if (System.getenv("TASMEE_KEYSTORE_FILE")) {
+                storeFile file(System.getenv("TASMEE_KEYSTORE_FILE"))
+                storePassword System.getenv("TASMEE_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("TASMEE_KEY_ALIAS")
+                keyPassword System.getenv("TASMEE_KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
+            if (System.getenv("TASMEE_KEYSTORE_FILE")) { signingConfig signingConfigs.tasmee }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

@@ -3,11 +3,13 @@
 تطبيق لتسميع القرآن الكريم ومراجعته بالصوت: يقرأ الطفل والمصحف مخفي، فتظهر الكلمات في مكانها كلما قرأها، وتُعلَّم الكلمات المتروكة أو المتعثَّر فيها. يحدد ولي الأمر وِرد المراجعة، ثم يستمع لتسجيل كل صفحة ويعتمدها أو يطلب إعادتها.
 
 ## التحميل
-- أندرويد: https://github.com/mr-gaberauc/Tasmee/releases/latest/download/Tasmee.apk
-- الويب: https://mr-gaberauc.github.io/Tasmee/
+- أندرويد: https://github.com/mr-gaberauc/Qirat-Ashr/releases/download/tasmee-v1.0.0/Tasmee.apk
+  (التطبيق مؤقتًا في الفرع `tasmee` من مستودع مصحف الجابر، وسيُنقل لمستودع مستقل لاحقًا)
 
 ## البناء
-كل رفع على الفرع `main` يشغّل GitHub Actions فيبني ملف APK وينشره في صفحة Releases، وينشر نسخة الويب من مجلد `www`.
+كل رفع على الفرع `tasmee` يشغّل GitHub Actions فيبني ملف APK وينشره في صفحة Releases بوسم `tasmee-v<الإصدار>`.
+لتُثبَّت التحديثات فوق النسخة القديمة دون مسح البيانات، أضف في Settings → Secrets and variables → Actions:
+`TASMEE_KEYSTORE_BASE64` و`TASMEE_KEYSTORE_PASSWORD` و`TASMEE_KEY_ALIAS` و`TASMEE_KEY_PASSWORD`.
 
 ## المصادر
 نص المصحف (رواية حفص) وخطه من مستودع «مصحف الجابر» (مجمع الملك فهد لطباعة المصحف الشريف).
