@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">تسميع</string>
+    <string name="title_activity_main">تسميع</string>
+    <string name="package_name">net.aljaber.tasmee</string>
+    <string name="custom_url_scheme">net.aljaber.tasmee</string>
+</resources>

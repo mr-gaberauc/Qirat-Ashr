@@ -1,0 +1,6 @@
+{
+  "appId": "net.aljaber.tasmee",
+  "appName": "تسميع",
+  "webDir": "www",
+  "android": { "backgroundColor": "#fbf7ee", "adjustMarginsForEdgeToEdge": "force" }
+}
