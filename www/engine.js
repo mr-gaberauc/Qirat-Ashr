@@ -124,12 +124,14 @@
       if (this.absorb && LETTER_NAMES.has(t)) return 1;
       this.absorb = false;
 
-      const look = isFinal ? 3 : 0;
+      // في النتائج المؤقتة: آخر كلمة قد تكون ناقصة فلا نقفز بها، وما قبلها يُسمح بتخطي كلمتين
+      const last = i === toks.length - 1;
+      const look = isFinal ? 3 : last ? 0 : 2;
       for (let k = 0; k <= look; k++) {
         const idx = this.pos + k;
         if (idx >= W.length) break;
         if (similar(t, W[idx].key)) { this.accept(idx); return 1; }
-        if (t2 && similar(t2, W[idx].key)) { this.accept(idx); return 2; }
+        if (t2 && (isFinal || i + 1 < toks.length - 1) && similar(t2, W[idx].key)) { this.accept(idx); return 2; }
         if (idx + 1 < W.length && similar(t, W[idx].key + W[idx + 1].key)) { this.accept(idx, 1); return 1; }
       }
       if (!isFinal) return 0;

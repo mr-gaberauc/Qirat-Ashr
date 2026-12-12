@@ -22,6 +22,11 @@ jobs:
         with: { distribution: temurin, java-version: '21' }
       - run: npm ci
       - run: npx cap sync android
+      - name: مفتاح توقيع ثابت بين النسخ (حتى تُثبَّت التحديثات فوق القديمة)
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: tasmee-debug-keystore-v1
       - name: مفتاح التوقيع الثابت (من Secrets)
         if: env.HAS_KS == 'true'
         env:
@@ -56,8 +61,10 @@ jobs:
         with: { name: android, path: out }
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: tasmee-v${{ steps.ver.outputs.v }}
+          tag_name: tasmee-app
           name: تسميع ${{ steps.ver.outputs.v }}
+          body: 'تطبيق تسميع لأندرويد – الإصدار ${{ steps.ver.outputs.v }}'
+          overwrite_files: true
           target_commitish: ${{ github.sha }}
           make_latest: false
           files: out/Tasmee.apk
