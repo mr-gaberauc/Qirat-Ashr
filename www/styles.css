@@ -230,3 +230,11 @@ details.card > summary { padding: 2px 0; }
 .pcard { border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin: 8px 0; background: #fff; }
 .pcard.red { border-color: #f0c2bd; background: #fff7f6; }
 .pline { font-size: 14px; margin-top: 8px; line-height: 1.7; }
+.nudge{display:flex;gap:10px;align-items:flex-start;border-radius:18px;padding:14px 16px;margin:0 0 12px;line-height:1.7;font-size:14.5px;border:1px solid}
+.nudge b{display:block;font-size:15.5px;margin-bottom:2px}
+.nudge.green{background:#e9f6ef;border-color:#bfe3cf;color:#0f5a40}
+.nudge.gold{background:#fbf1dc;border-color:#ecd5a4;color:#6d4f12}
+.nudge.red{background:#fdecea;border-color:#f3c3bd;color:#8a2a1f}
+.nudge.blue{background:#eaf1fb;border-color:#c5d7f2;color:#1f4778}
+.nudge .x{border:0;background:none;font-size:22px;line-height:1;color:inherit;opacity:.55;padding:0 2px;cursor:pointer}
+.nudge.green .btn{background:#17835f}.nudge.gold .btn{background:#b0832c}.nudge.red .btn{background:#b23a2c}.nudge.blue .btn{background:#2f5f9e}

@@ -2,5 +2,14 @@
   "appId": "net.aljaber.tasmee",
   "appName": "تسميع",
   "webDir": "www",
-  "android": { "backgroundColor": "#fbf7ee", "adjustMarginsForEdgeToEdge": "force" }
+  "android": {
+    "backgroundColor": "#fbf7ee",
+    "adjustMarginsForEdgeToEdge": "force"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_tasmee",
+      "iconColor": "#17835f"
+    }
+  }
 }

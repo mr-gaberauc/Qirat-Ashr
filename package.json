@@ -1,6 +1,6 @@
 {
   "name": "tasmee",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "private": true,
   "description": "تسميع القرآن الكريم بالذكاء الاصطناعي مع متابعة ولي الأمر",
   "devDependencies": {
@@ -9,6 +9,7 @@
     "@capacitor/core": "^8.0.0"
   },
   "dependencies": {
-    "@capacitor/app": "^8.1.2"
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/local-notifications": "^8.3.1"
   }
 }

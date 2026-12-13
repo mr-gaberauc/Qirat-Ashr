@@ -49,7 +49,7 @@
   try { DB = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
   DB = DB || {};
   DB.kids = DB.kids || []; DB.assignments = DB.assignments || []; DB.sessions = DB.sessions || []; DB.notes = DB.notes || [];
-  DB.pin = DB.pin || ''; DB.settings = Object.assign({ record: true, showHeard: true, engine: 'auto', pin: true, autoDel: false, tajweed: true, tjSoft: true }, DB.settings || {});
+  DB.pin = DB.pin || ''; DB.settings = Object.assign({ record: true, showHeard: true, engine: 'auto', pin: true, autoDel: false, tajweed: true, tjSoft: true, remind: true, remKid: '16:30', remEve: '20:30', remPar: '21:00' }, DB.settings || {});
   DB.plans = DB.plans || []; DB.programs = DB.programs || [];
   DB.programs = DB.programs.reduce((a, x) => { if (x.type) return a.concat([x]); const base = { kidId: x.kidId, createdAt: x.createdAt, memPages: x.memPages, days: x.days, stopped: x.stopped };
     if (x.hifz) a.push(Object.assign({}, base, { id: x.id, type: 'hifz', hifz: x.hifz })); if (x.rev) a.push(Object.assign({}, base, { id: x.id + 'r', type: 'rev', rev: Object.assign({ linkHifz: true }, x.rev) })); return a; }, []);
@@ -57,7 +57,7 @@
   // ملفات تسجيل الصفحة (قد تكون عدة ملفات: سورة لكل ملف، وجلسة لكل ملف)
   const clipsOf = (p) => (p.audioDeleted ? [] : p.clips ? p.clips : p.audioPath ? [{ path: p.audioPath }] : p.audioKey || p.audio ? [{ key: p.audioKey || null }] : []);
   const hasAudio = (p) => clipsOf(p).length > 0;
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) { toast('تعذّر الحفظ على هذا الجهاز'); } };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) { toast('تعذّر الحفظ على هذا الجهاز'); } try { reschedule(); } catch (e) {} };
 
   const audioDB = (() => {
     let p = null;
@@ -307,13 +307,14 @@
     app.innerHTML =
       '<div class="hero"><div class="bar"><button class="ibtn" id="back">' + ic('back') + '</button><div class="grow"><p style="margin:0">السلام عليكم</p><h1>' + esc(kid.name) + '</h1></div>' + avatar(kid, 'lg') + '</div>' +
       '<div class="stats"><div class="stat"><b>' + ar(week) + '</b><span>صفحة هذا الأسبوع</span></div><div class="stat"><b>' + ar(streak(kidId)) + '</b><span>أيام متتالية</span></div><div class="stat"><b>' + (acc ? ar(acc) + '٪' : '—') + '</b><span>متوسط الدقة</span></div></div></div>' +
-      '<div class="wrap">' + (progs.length ? '<div class="h2">ورد اليوم</div>' + progs.sort((a, b) => (a.type === 'hifz' ? -1 : 1)).map((x) => programCard(x, true)).join('') : '') +
+      '<div class="wrap"><div id="nud">' + nudgesHTML(kidNudges(kid)) + '</div>' + (progs.length ? '<div class="h2">ورد اليوم</div>' + progs.sort((a, b) => (a.type === 'hifz' ? -1 : 1)).map((x) => programCard(x, true)).join('') : '') +
       (plans.length || !progs.length ? '<div class="h2">خطة الحفظ</div>' + (plans.map((x) => planCard(x, true)).join('') || '<div class="card empty" style="padding:18px">' + ic('book') + '<div>لا توجد خطة حفظ بعد. يضيفها ولي أمرك من لوحته ← «الحفظ».</div></div>') : '') +
       '<div class="h2">أوراد المراجعة</div>' + (open.map(card).join('') || '<div class="card empty" style="padding:18px">' + ic('list') + '<div>لا يوجد وِرد مراجعة الآن.</div></div>') +
       (done.length ? '<details class="card"><summary>' + ic('check') + 'أوراد منجزة (' + ar(done.length) + ')</summary>' + done.map(card).join('') + '</details>' : '') +
       '<div class="h2">تسميع حر واستماع</div><div class="two"><button class="btn soft" id="free">' + ic('mic') + 'سمِّع سورة</button><button class="btn soft" id="lis">' + ic('head') + 'استمع واحفظ</button></div>' +
       '<div class="h2">سجلّي</div>' + (log ? '<div class="card" style="padding:4px 12px">' + log + '</div>' : '<div class="card empty" style="padding:18px">لم تسمّع شيئًا بعد.</div>') + '</div>';
     $('back').onclick = home;
+    bindNudges($('nud'), { listen: () => pickListen(kidId) }, () => kidHome(kidId));
     $('lis').onclick = () => pickListen(kidId);
     $('free').onclick = () => pickSurah((s) => startRecite({ kidId, range: { kind: 'surah', from: s }, title: 'سورة ' + surahName(s), tkey: 'free:' + kidId + ':' + s + ':' + today() }), true);
     app.querySelectorAll('[data-prr]').forEach((b) => (b.onclick = () => { const pr = DB.programs.find((x) => x.id === b.dataset.prr), r = nextRev(pr); if (r) startRecite({ kidId, range: r.range, title: 'مراجعة: ' + rangeTitle(r.range), programId: pr.id, part: 'rev', revWraps: r.wraps, tkey: revKey(pr, r) }); }));
@@ -960,7 +961,7 @@
   // اكتمل ورد الخطة (في جلسة أو أكثر): ننتقل تلقائيًا
   function programAdvance(sess) {
     const pr = DB.programs.find((x) => x.id === sess.programId); if (!pr) return;
-    if (sess.part === 'hifz') { pr.hifz.idx = sess.portionEnd + 1; pr.hifz.lastDate = today(); pr.hifz.done = (pr.hifz.done || 0) + 1; }
+    if (sess.part === 'hifz') { const before = new Set(fullPages(hifzMem(pr))); setTimeout(() => { juzCheck(pr, before); save(); }, 0); pr.hifz.idx = sess.portionEnd + 1; pr.hifz.lastDate = today(); pr.hifz.done = (pr.hifz.done || 0) + 1; }
     else if (sess.part === 'rev') {
       const last = Math.max(...sess.range.pages); pr.rev.lastDate = today();
       if (sess.revWraps) { pr.rev.next = 0; pr.rev.cycle = (pr.rev.cycle || 1) + 1; pr.rev.per = Math.min(pr.rev.max, pr.rev.per * (1 + pr.rev.growth)); }
@@ -1101,8 +1102,9 @@
       '<div class="hero" style="padding-bottom:42px"><div class="bar"><button class="ibtn" id="back">' + ic('back') + '</button><div class="grow"><h1>ولي الأمر</h1><p>تابع مراجعة أبنائك واعتمدها</p></div>' +
       '<button class="ibtn" id="bell">' + ic('bell') + (unread() ? '<span class="badge">' + ar(unread()) + '</span>' : '') + '</button></div></div>' +
       '<div class="seg tabs"><button data-t="review">' + ic('head', ' style="width:18px;height:18px"') + 'المراجعة' + (pend ? '<span class="badge">' + ar(pend) + '</span>' : '') + '</button><button data-t="plan">' + ic('list', ' style="width:18px;height:18px"') + 'الأوراد</button><button data-t="hifz">' + ic('book', ' style="width:18px;height:18px"') + 'الحفظ</button><button data-t="kids">' + ic('users', ' style="width:18px;height:18px"') + 'الأبناء</button><button data-t="set" aria-label="الإعدادات">' + ic('gear', ' style="width:18px;height:18px"') + '</button></div>' +
-      '<div class="wrap" id="pb"></div>';
+      '<div class="wrap">' + (tab === 'review' ? '<div id="nud">' + nudgesHTML(parentNudges()) + '</div>' : '') + '<div id="pb"></div></div>';
     $('back').onclick = home; $('bell').onclick = notes;
+    if ($('nud')) bindNudges($('nud'), { addkid: () => kidSheet(null, () => parent('kids')), review: () => $('pb').scrollIntoView({ behavior: 'smooth' }), hifz: () => parent('hifz'), rev: revWizard, set: () => parent('set') }, () => parent('review'));
     app.querySelectorAll('[data-t]').forEach((b) => { b.classList.toggle('on', b.dataset.t === tab); b.onclick = () => parent(b.dataset.t); });
     ({ review: tReview, plan: tPlan, hifz: tHifz, kids: tKids, set: tSet })[tab]($('pb'));
   }
@@ -1269,6 +1271,7 @@
       });
     }));
   }
+  const tm = (v) => { const [h, m] = v.split(':').map(Number); return ar((h % 12) || 12) + (m ? ':' + ar(String(m).padStart(2, '0')) : '') + (h < 12 ? ' ص' : h < 17 ? ' ظ' : ' م'); };
   function tSet(el) {
     const S = DB.settings;
     const sw = (id, on, t, d) => '<div class="card row"><div class="grow"><h3 style="font-size:16px">' + t + '</h3><div class="sub">' + d + '</div></div><div class="seg" style="width:118px;flex:none"><button data-sw="' + id + '" data-v="1" class="' + (on ? 'on' : '') + '">نعم</button><button data-sw="' + id + '" data-v="0" class="' + (on ? '' : 'on') + '">لا</button></div></div>';
@@ -1279,13 +1282,16 @@
       sw('pin', S.pin, 'قفل الشاشة أثناء التسميع', 'لا يستطيع الطفل فتح تطبيق آخر حتى ينهي التسميع') +
       sw('tajweed', S.tajweed, 'تصحيح التجويد', 'المدود والغنة والإخفاء والقلقلة والحركات، من التسجيل بعد كل صفحة') +
       sw('tjSoft', S.tjSoft, 'إظهار الملاحظات المحتملة', 'ملاحظات المد الطبيعي، وتظهر لولي الأمر فقط لأن دقتها أقل') +
+      '<div class="card"><div class="row"><div class="grow"><h3 style="font-size:16px">التذكيرات</h3><div class="sub">إشعارات على الجهاز حتى والتطبيق مغلق: ورد اليوم، الأيام المتتالية، المراجعة، وملخص الأسبوع</div></div><div class="seg" style="width:118px;flex:none"><button data-sw="remind" data-v="1" class="' + (S.remind ? 'on' : '') + '">نعم</button><button data-sw="remind" data-v="0" class="' + (S.remind ? '' : 'on') + '">لا</button></div></div>' +
+      (S.remind ? '<div class="field" style="margin-top:10px"><label>تذكير الطفل بالورد</label>' + segBtns('rK', ['14:00', '16:30', '18:00', '19:30'], S.remKid, tm) + '</div><div class="field"><label>تنبيه المساء إن لم يسمّع</label>' + segBtns('rE', ['20:00', '20:30', '21:30'], S.remEve, tm) + '</div><div class="field" style="margin:0"><label>تنبيه ولي الأمر</label>' + segBtns('rP', ['13:00', '21:00', '22:00'], S.remPar, tm) + '</div>' : '') + '</div>' +
       sw('autoDel', S.autoDel, 'حذف الصوت بعد الاعتماد', 'يُحذف التسجيل تلقائيًا عند اعتماد الصفحة، وتبقى النتيجة') +
       '<div class="card"><h3 style="font-size:16px">اختبار محلل التجويد</h3><div class="sub" id="tjt">يحمّل النموذج ويقيس سرعته على هذا الجهاز.</div><button class="btn sm line" id="tjb" style="margin-top:10px">اختبار</button></div>' +
       '<div class="card"><h3 style="font-size:16px">التسجيلات الصوتية</h3><div class="sub" id="stor">جارٍ الحساب…</div><div class="btns" style="margin-top:10px"><button class="btn sm line" id="dApp">حذف صوت الصفحات المعتمدة</button><button class="btn sm line" id="dOld">حذف الأقدم من ٣٠ يومًا</button><button class="btn sm red" id="dAll">حذف كل التسجيلات</button></div><div class="sub" style="margin-top:8px">الحذف يمسح الصوت فقط؛ نتائج التسميع والسجل يبقيان.</div></div>' +
       '<div class="card"><h3 style="font-size:16px">رمز ولي الأمر</h3><div class="sub" style="margin-bottom:10px">' + (DB.pin ? 'مفعّل: لا يدخل الطفل لوحة ولي الأمر' : 'غير مفعّل') + '</div>' +
       '<div class="btns"><input id="pinIn" inputmode="numeric" maxlength="4" placeholder="٤ أرقام" class="search" style="flex:1;margin:0"><button class="btn sm" id="pinSet">حفظ</button>' + (DB.pin ? '<button class="btn sm red" id="pinDel">إلغاء</button>' : '') + '</div></div>' +
       '<p class="note">البيانات والتسجيلات محفوظة على هذا الجهاز. الإشعارات على موبايل ولي الأمر من جهاز الطفل تأتي في المرحلة التالية.</p>';
-    el.querySelectorAll('[data-sw]').forEach((b) => (b.onclick = () => { const v = b.dataset.v === '1'; if (b.dataset.sw === 'manual') S.engine = v ? 'manual' : 'auto'; else S[b.dataset.sw] = v; save(); parent('set'); }));
+    [['rK', 'remKid'], ['rE', 'remEve'], ['rP', 'remPar']].forEach(([id, k]) => el.querySelectorAll('#' + id + ' button').forEach((b) => (b.onclick = () => { S[k] = b.dataset.v; save(); parent('set'); })));
+    el.querySelectorAll('[data-sw]').forEach((b) => (b.onclick = async () => { const v = b.dataset.v === '1'; if (b.dataset.sw === 'remind' && v && !(await enableRemind())) return toast('اسمح للتطبيق بالإشعارات من إعدادات الجهاز'); if (b.dataset.sw === 'manual') S.engine = v ? 'manual' : 'auto'; else S[b.dataset.sw] = v; save(); parent('set'); }));
     const withAudio = () => DB.sessions.reduce((a, x) => a.concat(x.pages.filter(hasAudio).map((p) => [x, p])), []);
     const showStor = async () => {
       const list = withAudio(); let txt = ar(list.length) + ' صفحة مسجّلة';
@@ -1305,10 +1311,143 @@
     if ($('pinDel')) $('pinDel').onclick = () => { DB.pin = ''; save(); parent('set'); };
   }
 
+  /* ================= التنبيهات والتذكيرات ================= */
+  const HADITH = [
+    ['«تعاهدوا هذا القرآن، فوالذي نفس محمد بيده لهو أشد تفلّتًا من الإبل في عُقُلها»', 'متفق عليه'],
+    ['«من قرأ حرفًا من كتاب الله فله به حسنة، والحسنة بعشر أمثالها»', 'رواه الترمذي'],
+    ['«خيركم من تعلّم القرآن وعلّمه»', 'رواه البخاري'],
+    ['«الماهر بالقرآن مع السفرة الكرام البررة، والذي يقرأ القرآن ويتتعتع فيه وهو عليه شاق له أجران»', 'متفق عليه'],
+    ['«اقرؤوا القرآن، فإنه يأتي يوم القيامة شفيعًا لأصحابه»', 'رواه مسلم'],
+  ];
+  const dayNo = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5);
+  const hadith = (i) => HADITH[(dayNo() + (i || 0)) % HADITH.length];
+  const daysSince = (t) => Math.floor((new Date(today()).getTime() - new Date(new Date(t).toDateString()).getTime()) / 864e5);
+  function memCount(kidId) {
+    const s = new Set();
+    DB.programs.filter((x) => x.kidId === kidId && !x.stopped).forEach((pr) => (pr.type === 'hifz' ? fullPages(hifzMem(pr)) : poolPages(pr)).forEach((p) => s.add(p)));
+    return s.size;
+  }
+  // حال الطفل اليوم: ماذا بقي عليه؟
+  function kidDay(kidId) {
+    const progs = DB.programs.filter((x) => x.kidId === kidId && !x.stopped);
+    const hp = progs.find((x) => x.type === 'hifz'), rp = progs.find((x) => x.type === 'rev');
+    const h = hp && isActiveDay(hp) && hp.hifz.lastDate !== today() ? nextHifz(hp) : null;
+    const r = rp && isActiveDay(rp) && rp.rev.lastDate !== today() ? nextRev(rp) : null;
+    const redo = progs.reduce((a, pr) => a + redoPages(pr).length, 0);
+    const asgs = DB.assignments.filter((a) => a.kidId === kidId && !a.archived && a.date <= today()).filter((a) => { const st = asgStatus(a); return st.todo + st.redo > 0; });
+    const plans = DB.plans.filter((x) => x.kidId === kidId && !x.stopped);
+    const ss = DB.sessions.filter((s) => s.kidId === kidId && s.submitted);
+    const last = ss.reduce((a, s) => Math.max(a, s.startedAt), 0);
+    const partial = ss.filter((s) => s.tkey && !s.tkeyDone && s.pages.some((p) => p.partial && !p.merged) && !DB.sessions.some((x) => x.tkey === s.tkey && x.tkeyDone));
+    const todo = [];
+    if (h) todo.push('حفظ ' + rangeTitle(h.range));
+    if (r) todo.push('مراجعة ' + ar(r.range.pages.length) + ' صفحات');
+    if (asgs.length) todo.push(asgs.length === 1 ? asgs[0].title : ar(asgs.length) + ' أوراد');
+    if (redo) todo.push('إعادة ' + ar(redo) + ' صفحة');
+    return { hp, rp, h, r, redo, asgs, plans, last, partial, todo, mem: memCount(kidId), any: !!(progs.length || plans.length || DB.assignments.some((a) => a.kidId === kidId && !a.archived)), didToday: !!last && daysSince(last) === 0, streak: streak(kidId) };
+  }
+  // تنبيهات الطفل، الأهم أولًا
+  function kidNudges(kid) {
+    const d = kidDay(kid.id), out = [], H = hadith();
+    if (d.redo) out.push({ key: 'redo', tone: 'red', title: 'ولي أمرك طلب إعادة ' + ar(d.redo) + ' صفحة', text: 'أعدها اليوم وهي ما زالت حاضرة في ذهنك.' });
+    if (d.partial.length) out.push({ key: 'part', tone: 'gold', title: 'بدأت وردًا ولم تكمله', text: d.partial[0].title + ' · أكمل من حيث توقفت، لن تبدأ من الأول.' });
+    if (d.mem >= 600 && !d.didToday) out.push({ key: 'khatim', tone: 'green', title: 'أنت تحفظ القرآن كله، ما شاء الله', text: 'خذ بالك، القرآن يتفلّت لو لم تراجعه. ' + HADITH[0][0] + ' ' + HADITH[0][1] + '.' });
+    else if (d.mem && !d.rp && !d.didToday) out.push({ key: 'norev', tone: 'gold', title: 'راجع ما حفظته', text: 'تحفظ ' + ar(d.mem) + ' صفحة. المراجعة لن تأخذ وقتًا، وكل حرف تقرؤه بعشر حسنات في ميزانك.' });
+    if (!d.mem && !d.any) out.push({ key: 'start', tone: 'green', title: 'ابدأ رحلتك مع القرآن', text: 'استمع لسورة قصيرة ثم سمِّعها. ' + HADITH[2][0] + ' ' + HADITH[2][1] + '.', act: 'listen', btn: 'ابدأ الآن' });
+    if (d.todo.length && !out.some((x) => x.key === 'redo' && d.todo.length === 1)) {
+      const gap = d.last ? daysSince(d.last) : 0;
+      if (gap >= 3) out.push({ key: 'gap', tone: 'red', title: 'غبت عن التسميع ' + ar(gap) + ' أيام', text: 'ارجع اليوم ولو بصفحة. ورد اليوم: ' + d.todo.join(' · ') + '.' });
+      else if (d.streak >= 2 && !d.didToday) out.push({ key: 'streak', tone: 'gold', title: 'عندك ' + ar(d.streak) + ' أيام متتالية', text: 'لا تقطعها اليوم. ورد اليوم: ' + d.todo.join(' · ') + '.' });
+      else out.push({ key: 'today', tone: 'green', title: 'ورد اليوم', text: d.todo.join(' · ') + '. دقائق قليلة، وكل حرف بعشر حسنات.' });
+    } else if (d.any && d.didToday && !d.redo && !d.partial.length) out.push({ key: 'done', tone: 'green', title: 'أتممت ورد اليوم، بارك الله فيك', text: H[0] + ' ' + H[1] + '.' });
+    return out;
+  }
+  // تنبيهات ولي الأمر
+  function parentNudges() {
+    const out = [];
+    if (!DB.kids.length) return [{ key: 'nokid', tone: 'gold', title: 'لم تضف أبناءك بعد', text: 'أضف اسم ابنك أو ابنتك لتبدأ تحديد الورد ومتابعة التسميع.', act: 'addkid', btn: 'إضافة' }];
+    const pend = pendingReviews();
+    if (pend) out.push({ key: 'pend', tone: 'gold', title: ar(pend) + ' تسميع بانتظار اعتمادك', text: 'استمع واعتمد، أو اطلب الإعادة؛ متابعتك تشجّعه.', act: 'review', btn: 'راجع' });
+    DB.kids.forEach((k) => {
+      const d = kidDay(k.id);
+      if (!d.any) out.push({ key: 'noplan:' + k.id, tone: 'red', title: 'لم تحدد وردًا لـ' + k.name + ' بعد', text: 'اعمل له خطة حفظ أو خطة مراجعة، أو وردًا ليوم واحد.', act: 'hifz', btn: 'خطة' });
+      else if (d.mem && !d.rp) out.push({ key: 'norev:' + k.id, tone: 'gold', title: k.name + ' يحفظ ' + ar(d.mem) + ' صفحة بلا خطة مراجعة', text: 'الحفظ بلا مراجعة يتفلّت. خطة المراجعة تبدأ بصفحات قليلة وتزيد تدريجيًا.', act: 'rev', btn: 'خطة مراجعة' });
+      if (d.any && d.last && daysSince(d.last) >= 3) out.push({ key: 'gap:' + k.id, tone: 'red', title: k.name + ' لم يسمّع منذ ' + ar(daysSince(d.last)) + ' أيام', text: 'شجّعه يرجع اليوم ولو بصفحة واحدة.' });
+    });
+    if (DB.kids.length && !DB.pin) out.push({ key: 'pin', tone: 'blue', title: 'ضع رمزًا للوحة ولي الأمر', text: 'حتى لا يعتمد الطفل تسميعه بنفسه.', act: 'set', btn: 'الإعدادات' });
+    return out;
+  }
+  const dismissed = (k) => (DB.dismiss || {})[k] === today();
+  function nudgesHTML(list) {
+    list = list.filter((n) => !dismissed(n.key)).slice(0, 3);
+    return list.map((n) => '<div class="nudge ' + n.tone + '"><div class="grow"><b>' + esc(n.title) + '</b><div>' + esc(n.text) + '</div>' + (n.act ? '<button class="btn sm" data-nact="' + n.act + '" style="margin-top:8px">' + esc(n.btn) + '</button>' : '') + '</div><button class="x" data-ndis="' + esc(n.key) + '" aria-label="إخفاء اليوم">×</button></div>').join('');
+  }
+  function bindNudges(root, acts, redraw) {
+    root.querySelectorAll('[data-ndis]').forEach((b) => (b.onclick = () => { DB.dismiss = DB.dismiss || {}; DB.dismiss[b.dataset.ndis] = today(); save(); redraw(); }));
+    root.querySelectorAll('[data-nact]').forEach((b) => (b.onclick = () => acts[b.dataset.nact] && acts[b.dataset.nact]()));
+  }
+
+  // إشعارات الجهاز المجدولة (تظهر والتطبيق مغلق)
+  const LN = () => (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins.LocalNotifications) || null;
+  const at = (dayOff, hm) => { const [h, m] = hm.split(':').map(Number); const d = new Date(); d.setDate(d.getDate() + dayOff); d.setHours(h, m, 0, 0); return d; };
+  let schedT = 0;
+  function reschedule() { clearTimeout(schedT); schedT = setTimeout(doSchedule, 1500); }
+  async function doSchedule() {
+    const L = LN(); if (!L || !Q) return;
+    try {
+      const pend = await L.getPending(); if (pend.notifications.length) await L.cancel({ notifications: pend.notifications.map((n) => ({ id: n.id })) });
+      const S = DB.settings; if (!S.remind) return;
+      const list = [], now = Date.now();
+      const push = (id, when, title, body, extra) => { if (when.getTime() > now + 6e4) list.push({ id, title, body, schedule: { at: when, allowWhileIdle: true }, extra, smallIcon: 'ic_stat_tasmee', iconColor: '#17835f' }); };
+      DB.kids.forEach((k, ki) => {
+        const d = kidDay(k.id);
+        for (let off = 0; off < 7; off++) {
+          const H = hadith(off), base = 1000 + ki * 100 + off * 3;
+          if (off === 0 && d.didToday && !d.redo && !d.partial.length) continue;
+          let title, body;
+          if (!d.any && !d.mem) { title = k.name + '، ابدأ رحلتك مع القرآن'; body = 'سورة قصيرة اليوم تستمع لها ثم تسمّعها. ' + H[0]; }
+          else if (d.mem >= 600) { title = k.name + '، لا تنسَ مراجعة اليوم'; body = 'القرآن يتفلّت لو لم تراجعه، والمراجعة دقائق تُكتب في ميزان حسناتك.'; }
+          else if (off === 0 && d.todo.length) { title = k.name + '، ورد اليوم في انتظارك'; body = d.todo.join(' · ') + '. دقائق قليلة، وكل حرف بعشر حسنات.'; }
+          else { title = k.name + '، حان وقت وردك'; body = (d.rp || d.mem ? 'راجع ما حفظته؛ ' : '') + H[0] + ' ' + H[1]; }
+          push(base, at(off, S.remKid), title, body, { kidId: k.id });
+          if (off === 0 && !d.didToday && d.any) push(base + 1, at(0, S.remEve), d.streak >= 2 ? k.name + '، لا تقطع ' + ar(d.streak) + ' أيام متتالية' : k.name + '، لم تسمّع اليوم بعد', 'باقٍ من اليوم وقت يكفي لورد قصير.', { kidId: k.id });
+        }
+      });
+      const pn = parentNudges().filter((n) => n.key !== 'pin');
+      if (pn.length) push(900, at(new Date().getHours() >= +S.remPar.split(':')[0] ? 1 : 0, S.remPar), 'ولي الأمر · ' + pn[0].title, pn.slice(1).map((n) => n.title).join(' · ') || pn[0].text, { parent: 1 });
+      // ملخص أسبوعي يوم الجمعة
+      const fri = (5 - new Date().getDay() + 7) % 7 || 7;
+      const sum = DB.kids.map((k) => { const n = DB.sessions.filter((s) => s.kidId === k.id && s.submitted && !s.noReview && now - s.startedAt < 7 * 864e5).reduce((a, s) => a + s.pages.filter((p) => !p.partial).length, 0); return k.name + ': ' + ar(n) + ' صفحة'; }).join(' · ');
+      if (DB.kids.length) push(901, at(fri, '12:30'), 'ملخص أسبوع التسميع', sum, { parent: 1 });
+      if (list.length) await L.schedule({ notifications: list });
+    } catch (e) { console.warn('schedule', e); }
+  }
+  async function enableRemind() {
+    const L = LN(); if (!L) return true;
+    try { let p = await L.checkPermissions(); if (p.display !== 'granted') p = await L.requestPermissions(); return p.display === 'granted'; } catch (e) { return false; }
+  }
+  // تهنئة عند إتمام جزء
+  function juzCheck(pr, before) {
+    const kid = kidById(pr.kidId); if (!kid) return;
+    const fp = new Set(fullPages(hifzMem(pr)));
+    for (let j = 1; j <= 30; j++) {
+      const ps = juzPages(j); if (!ps.every((p) => fp.has(p)) || ps.every((p) => before.has(p))) continue;
+      const t = fp.size >= 604 ? 'أتمّ ' + kid.name + ' حفظ القرآن الكريم كاملًا، ما شاء الله تبارك الله' : 'أتمّ ' + kid.name + ' حفظ الجزء ' + ar(j) + '، بارك الله فيه';
+      DB.notes.unshift({ id: uid(), text: t, at: Date.now(), read: false }); toast(t);
+    }
+  }
+
   /* ================= البدء ================= */
   loadQuran().then(() => {
     DB.assignments.forEach((a) => { if (!a.span) a.span = rangeSpan(a.range); });
     DB.sessions.forEach((s) => s.pages.forEach((p) => { if (!p.segs) { const pg = buildPages(s.range).find((x) => x.page === p.page); if (pg) p.segs = pg.segs; } }));
     save(); home();
+    const L = LN();
+    if (L) {
+      try { L.addListener('localNotificationActionPerformed', (a) => { const x = (a.notification && a.notification.extra) || {}; if (R && R.session) return; if (x.kidId && kidById(x.kidId)) kidHome(x.kidId); else if (x.parent) withPin(() => parent('review')); }); } catch (e) {}
+      if (DB.settings.remind && !DB.settings.remAsked) { DB.settings.remAsked = true; enableRemind().then(() => save()); }
+      try { Capacitor.Plugins.App.addListener('appStateChange', (st) => { if (st.isActive) reschedule(); }); } catch (e) {}
+    }
+    reschedule();
   }).catch(() => { app.innerHTML = '<div class="boot">تعذّر تحميل نص المصحف.</div>'; });
 })();
