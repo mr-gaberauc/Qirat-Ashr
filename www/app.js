@@ -49,7 +49,7 @@
   try { DB = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
   DB = DB || {};
   DB.kids = DB.kids || []; DB.assignments = DB.assignments || []; DB.sessions = DB.sessions || []; DB.notes = DB.notes || [];
-  DB.pin = DB.pin || ''; DB.settings = Object.assign({ record: true, showHeard: true, engine: 'auto', pin: true, autoDel: false }, DB.settings || {});
+  DB.pin = DB.pin || ''; DB.settings = Object.assign({ record: true, showHeard: true, engine: 'auto', pin: true, autoDel: false, tajweed: true, tjSoft: true }, DB.settings || {});
   DB.plans = DB.plans || [];
   DB.kids.forEach((k, i) => { if (!k.color) k.color = COLORS[i % COLORS.length]; });
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) { toast('تعذّر الحفظ على هذا الجهاز'); } };
@@ -484,6 +484,7 @@
     if (!R) return;
     if (clip) Object.assign(res, clip.path ? { audioPath: clip.path, audioMs: clip.ms } : { audioKey: clip.idb });
     R.session.pages.push(res); save();
+    if (res.audioPath || res.audioKey) TJ.enqueue(R.sessionId, res.page);
     if (next != null) {
       toast(res.summary.score >= 90 ? 'ما شاء الله! ننتقل للصفحة التالية' : 'انتهت الصفحة، ننتقل للتالية', 1500);
       setTimeout(() => { if (!R) return; loadPage(R.pi + 1); R.busy = false; }, 700);
@@ -496,7 +497,7 @@
     const sess = R.session, kidId = R.kidId;
     const partial = !allDone && R.matcher && R.matcher.pos > 0 && !R.matcher.done;
     if (R.listening) { R.listening = false; if (Nat) { try { await Nat.stop(); } catch (e) {} } else if (R.rec) { try { R.rec.onend = null; R.rec.abort(); } catch (e) {} } }
-    if (partial) { const res = pageResult(true); const clip = await finishClip(null); if (clip) Object.assign(res, clip.path ? { audioPath: clip.path, audioMs: clip.ms } : { audioKey: clip.idb }); sess.pages.push(res); }
+    if (partial) { const res = pageResult(true); const clip = await finishClip(null); if (clip) Object.assign(res, clip.path ? { audioPath: clip.path, audioMs: clip.ms } : { audioKey: clip.idb }); sess.pages.push(res); if (clip) TJ.enqueue(sess.id, res.page); }
     else if (!allDone) await finishClip(null);
     stopRecite();
     if (!sess.pages.length) { DB.sessions = DB.sessions.filter((s) => s.id !== sess.id); save(); return kidHome(kidId); }
@@ -510,7 +511,7 @@
     result(sess);
   }
   function stopRecite() {
-    stopListen();
+    stopListen(); TJ.clear();
     if (!R) return;
     const r = R; R = null;
     if (Nat) { Nat.stop().then(() => Nat.closeClip()).catch(() => {}); if (DB.settings.pin) Nat.pin({ on: false }).catch(() => {}); }
@@ -540,9 +541,68 @@
       '<div class="wrap" style="text-align:center"><div class="score">' + ringSVG([[avg / 100, avg >= 85 ? '#17835f' : avg >= 70 ? '#c39a4a' : '#c53a2f']], 168, 14) + '<div><b>' + ar(avg) + '٪</b><span class="sub">الدقة</span></div></div>' +
       '<div class="stars">' + [1, 2, 3].map((i) => '<svg viewBox="0 0 24 24" fill="' + (i <= stars ? '#c39a4a' : '#e8e0cc') + '">' + P.star + '</svg>').join('') + '</div>' +
       '<p class="note" style="text-align:right;margin-top:14px">وصلت المراجعة لولي الأمر ليستمع إليها ويعتمدها.</p></div><div class="wrap" style="padding-top:4px">' +
-      sess.pages.map((p) => '<div class="card pr"><div class="pn">' + ar(p.page) + '</div><div class="grow"><div style="font-weight:700">' + esc(segsText(p.segs)) + (p.partial ? ' <span class="chip y">لم تكتمل</span>' : '') + '</div><div class="btns" style="margin-top:6px">' + chips(p.summary) + '</div></div><div class="ps">' + ar(p.summary.score) + '٪</div></div>').join('') +
+      sess.pages.map((p) => '<div class="card"><div class="pr"><div class="pn">' + ar(p.page) + '</div><div class="grow"><div style="font-weight:700">' + esc(segsText(p.segs)) + (p.partial ? ' <span class="chip y">لم تكتمل</span>' : '') + '</div><div class="btns" style="margin-top:6px">' + chips(p.summary) + '</div></div><div class="ps">' + ar(p.summary.score) + '٪</div></div><div data-tj="' + p.page + '">' + tjBlock(p, buildPages(sess.range).find((x) => x.page === p.page), false) + '</div></div>').join('') +
       '<button class="btn block" id="done" style="margin-top:8px">تم</button></div>';
     $('done').onclick = () => kidHome(sess.kidId);
+    TJ.clear(); TJ.on((sid, page) => { if (sid !== sess.id) return; const el = app.querySelector('[data-tj="' + page + '"]'); const p = sess.pages.find((x) => x.page === page); if (el && p) el.innerHTML = tjBlock(p, buildPages(sess.range).find((x) => x.page === page), false); });
+  }
+
+  /* ================= تصحيح التجويد (في الخلفية) ================= */
+  const TJ = (() => {
+    let worker = null, seq = 0, busy = false, failed = false;
+    const pending = {}, q = [];
+    const listeners = new Set();
+    function w() {
+      if (worker) return worker;
+      worker = new Worker('tajweed-worker.js');
+      worker.onmessage = (e) => { const p = pending[e.data.id]; delete pending[e.data.id]; if (p) (e.data.ok ? p.res(e.data.r) : p.rej(new Error(e.data.error))); };
+      worker.onerror = () => { failed = true; Object.values(pending).forEach((p) => p.rej(new Error('worker'))); };
+      return worker;
+    }
+    const run = (x, ayat) => new Promise((res, rej) => { const id = ++seq; pending[id] = { res, rej }; w().postMessage({ id, x, ayat }, [x.buffer]); });
+    async function audioOf(sess, p) {
+      if (p.audioPath) { const r = await fetch(fileSrc(p.audioPath)); return r.ok ? r.arrayBuffer() : null; }
+      if (p.audioKey || p.audio) { const b = await audioDB.get(p.audioKey || sess.id + ':' + p.page); return b ? b.arrayBuffer() : null; }
+      return null;
+    }
+    async function analyze(sid, page) {
+      const s = DB.sessions.find((x) => x.id === sid); if (!s) return;
+      const p = s.pages.find((x) => x.page === page && !x.tj); if (!p || !DB.settings.tajweed || p.audioDeleted) return;
+      const buf = await audioOf(s, p); if (!buf) return;
+      p.tjBusy = true; listeners.forEach((f) => f(sid, page));
+      try {
+        const x = await window.Tajweed.decode(buf);
+        const pg = buildPages(s.range).find((y) => y.page === p.page); if (!pg) return;
+        const idx = {}, cnt = {}, ayat = [], seenA = {};
+        pg.wordAyah.forEach(([sa, aa], i) => { const k = sa + ':' + aa; cnt[k] = (cnt[k] || 0); idx[k + ':' + cnt[k]] = i; cnt[k]++; if (p.states[i] !== 0 && !seenA[k]) { seenA[k] = 1; ayat.push({ s: sa, a: aa }); } });
+        if (!ayat.length) return;
+        const r = await run(x, ayat);
+        const notes = [];
+        r.notes.forEach((n) => { const wi = idx[n.s + ':' + n.a + ':' + n.i]; if (wi == null || n.rule === 'word' || [0, 3, 7].includes(p.states[wi])) return; notes.push({ w: wi, rule: n.rule, sev: n.sev, soft: n.soft, msg: n.msg }); });
+        p.tj = { notes, sim: Math.round(r.sim * 100), at: Date.now() };
+      } catch (e) { p.tj = { err: String(e.message || e), notes: [] }; }
+      finally { delete p.tjBusy; save(); listeners.forEach((f) => f(sid, page)); }
+    }
+    async function pump() { if (busy || failed) return; const it = q.shift(); if (!it) return; busy = true; try { await analyze(it[0], it[1]); } catch (e) {} busy = false; pump(); }
+    return {
+      enqueue(sid, page) { if (!DB.settings.tajweed || framed) return; q.push([sid, page]); pump(); },
+      on(f) { listeners.add(f); return () => listeners.delete(f); },
+      clear() { listeners.clear(); },
+      dead: () => failed || framed || !window.Worker,
+      hard: (p) => (p.tj && p.tj.notes ? p.tj.notes.filter((n) => !n.soft) : []),
+      soft: (p) => (p.tj && p.tj.notes ? p.tj.notes.filter((n) => n.soft) : []),
+    };
+  })();
+  function tjBlock(p, pg, forParent) {
+    if (!DB.settings.tajweed || (TJ.dead() && !p.tj)) return '';
+    if (p.tjBusy || (!p.tj && (p.audioPath || p.audioKey) && !p.audioDeleted)) return '<div class="tjb"><span class="spin"></span>جارٍ تحليل التجويد…</div>';
+    if (!p.tj) return '';
+    if (p.tj.err) return '<div class="tjb muted">تعذّر تحليل التجويد لهذه الصفحة</div>';
+    if (p.tj.sim < 55) return '<div class="tjb muted">التسجيل غير واضح بما يكفي لتحليل التجويد</div>';
+    const hard = TJ.hard(p), soft = forParent && DB.settings.tjSoft ? TJ.soft(p) : [];
+    if (!hard.length && !soft.length) return '<div class="tjb ok">' + ic('check', ' style="width:16px;height:16px"') + 'لا ملاحظات في التجويد</div>';
+    const line = (n) => '<li' + (n.soft ? ' class="soft"' : '') + '><b class="quran">' + esc(pg ? pg.words[n.w] : '') + '</b> ' + esc(n.msg) + (n.soft ? ' <span class="chip">محتملة</span>' : '') + '</li>';
+    return '<div class="tjb"><div class="tjh">ملاحظات التجويد (' + ar(hard.length) + (soft.length ? ' + ' + ar(soft.length) + ' محتملة' : '') + ')</div><ul class="tjl">' + hard.concat(soft).map(line).join('') + '</ul></div>';
   }
 
   /* ================= الحفظ: خطة واستماع ================= */
@@ -748,6 +808,7 @@
       const draw = () => {
         c.innerHTML = '<div class="pr"><div class="pn">' + ar(p.page) + '</div><div class="grow"><div style="font-weight:700">' + esc(segsText(p.segs)) + (p.partial ? ' <span class="chip y">لم تكتمل</span>' : '') + '</div><div class="btns" style="margin-top:6px">' + chips(p.summary) + '</div></div><div class="ps">' + ar(p.summary.score) + '٪</div></div>' +
           (p.audioDeleted ? '<p class="note" style="margin:12px 0 0">حُذف التسجيل الصوتي، والنتيجة محفوظة.</p>' : p.audioPath || p.audioKey || p.audio ? '<audio controls preload="metadata"></audio><button class="lnk" data-del>حذف التسجيل فقط</button>' : '<p class="note" style="margin:12px 0 0">لا يوجد تسجيل صوتي لهذه الصفحة</p>') +
+          '<div data-tj>' + tjBlock(p, pg, true) + '</div>' +
           '<details' + (open ? ' open' : '') + '><summary>' + ic('book', ' style="width:18px;height:18px"') + 'عرض الصفحة بالكلمات</summary><div class="quran rv">' + (pg ? pageHTML(pg, p.states, p.extra) : '') + '</div></details>' +
           '<div class="btns" style="margin-top:12px">' + (p.decision === 'approved' ? '<span class="chip g">' + ic('check', ' style="width:14px;height:14px"') + 'معتمدة</span><button class="btn sm line" data-d="">تراجع</button>'
             : p.decision === 'redo' ? '<span class="chip r">مطلوب إعادتها</span><button class="btn sm line" data-d="">تراجع</button>'
@@ -756,6 +817,7 @@
         c.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { p.decision = b.dataset.d || undefined; if (p.decision === 'approved' && DB.settings.autoDel) deleteAudio(s, p); planProgress(s); save(); draw(); }));
         c.querySelectorAll('.rv .w').forEach((w) => (w.onclick = () => wordSheet(p, +w.dataset.i, pg, () => { recalc(p); save(); open = true; draw(); })));
         const del = c.querySelector('[data-del]'); if (del) del.onclick = () => { deleteAudio(s, p); save(); draw(); };
+        if (p.tj && p.tj.notes) { const marks = new Set((DB.settings.tjSoft ? p.tj.notes : TJ.hard(p)).map((n) => n.w)); c.querySelectorAll('.rv .w').forEach((w) => { if (marks.has(+w.dataset.i)) w.classList.add('tj'); }); }
         const a = c.querySelector('audio');
         if (a) {
           if (p.audioPath) a.src = fileSrc(p.audioPath);
@@ -764,6 +826,8 @@
       };
       draw();
     });
+    TJ.clear(); TJ.on((sid, page) => { if (sid !== s.id) return; const p = s.pages.find((x) => x.page === page); const idx = s.pages.indexOf(p); const card = $('pl').children[idx]; const el = card && card.querySelector('[data-tj]'); if (el) el.innerHTML = tjBlock(p, all.find((x) => x.page === page), true); });
+    s.pages.forEach((p) => { if (!p.tj && !p.tjBusy && (p.audioPath || p.audioKey) && !p.audioDeleted) TJ.enqueue(s.id, p.page); });
     $('apAll').onclick = () => { s.pages.forEach((p) => { if (!p.decision) { p.decision = 'approved'; if (DB.settings.autoDel) deleteAudio(s, p); } }); planProgress(s); save(); toast('تم اعتماد الصفحات'); review(id); };
     DB.notes.forEach((n) => { if (n.sessionId === id) n.read = true; }); save();
   }
@@ -772,6 +836,7 @@
     const st = p.states[i], h = p.heard && p.heard[i], x = p.extra && p.extra[i];
     openModal('<h2 class="quran" style="font-size:30px;text-align:center;margin-bottom:6px">' + esc(pg.words[i]) + '</h2><p style="text-align:center" class="sub">' + ST_NAME[st] + '</p>' +
       (h ? '<p class="note">' + (st === 4 ? 'قال قبلها: ' : 'سمعه التطبيق: ') + '<b>' + esc(h) + '</b></p>' : '') + (x ? '<p class="note">زاد قبلها: <b>' + esc(x.join(' ')) + '</b></p>' : '') +
+      ((p.tj && p.tj.notes || []).filter((n) => n.w === i).map((n) => '<p class="note warn">التجويد: ' + esc(n.msg) + (n.soft ? ' (محتملة)' : '') + '</p>').join('')) +
       '<div class="btns" style="margin-top:12px"><button class="btn sm" id="wOk">' + ic('check', ' style="width:18px;height:18px"') + 'صحيحة</button><button class="btn sm red" id="wBad">خطأ</button><button class="btn sm line" id="wX">إغلاق</button></div>', () => {
       $('wOk').onclick = () => { p.states[i] = 1; if (p.heard) delete p.heard[i]; if (p.extra) delete p.extra[i]; closeModal(); after(); };
       $('wBad').onclick = () => { p.states[i] = 6; closeModal(); after(); };
@@ -851,6 +916,8 @@
       sw('showHeard', S.showHeard, 'إظهار ما يسمعه التطبيق', 'سطر صغير أسفل الصفحة لمتابعة دقة التعرف') +
       sw('manual', S.engine === 'manual', 'الوضع اليدوي', 'بدون تعرف على الصوت: يكشف الطفل الكلمات بالضغط ويُسجَّل صوته') +
       sw('pin', S.pin, 'قفل الشاشة أثناء التسميع', 'لا يستطيع الطفل فتح تطبيق آخر حتى ينهي التسميع') +
+      sw('tajweed', S.tajweed, 'تصحيح التجويد', 'المدود والغنة والإخفاء والقلقلة والحركات، من التسجيل بعد كل صفحة') +
+      sw('tjSoft', S.tjSoft, 'إظهار الملاحظات المحتملة', 'ملاحظات المد الطبيعي، وتظهر لولي الأمر فقط لأن دقتها أقل') +
       sw('autoDel', S.autoDel, 'حذف الصوت بعد الاعتماد', 'يُحذف التسجيل تلقائيًا عند اعتماد الصفحة، وتبقى النتيجة') +
       '<div class="card"><h3 style="font-size:16px">التسجيلات الصوتية</h3><div class="sub" id="stor">جارٍ الحساب…</div><div class="btns" style="margin-top:10px"><button class="btn sm line" id="dApp">حذف صوت الصفحات المعتمدة</button><button class="btn sm line" id="dOld">حذف الأقدم من ٣٠ يومًا</button><button class="btn sm red" id="dAll">حذف كل التسجيلات</button></div><div class="sub" style="margin-top:8px">الحذف يمسح الصوت فقط؛ نتائج التسميع والسجل يبقيان.</div></div>' +
       '<div class="card"><h3 style="font-size:16px">رمز ولي الأمر</h3><div class="sub" style="margin-bottom:10px">' + (DB.pin ? 'مفعّل: لا يدخل الطفل لوحة ولي الأمر' : 'غير مفعّل') + '</div>' +
