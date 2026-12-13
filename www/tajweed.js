@@ -8,6 +8,8 @@
   const HARAKAT = new Set(['َ', 'ُ', 'ِ']);
   const NASAL = new Set(['ن', 'م']);
   const ONSET = 3;
+  // حروف الإطباق ونظائرها المرققة: الخطأ فيها ذهاب الإطباق
+  const ITBAQ = { 'ص': 'س', 'ض': 'دذ', 'ط': 'ت', 'ظ': 'ذز' };
   const TIME_SIX = 8.3, TIME_FIVE = 7.0;
   const MADD_AR = {
     NormalMaddRule: 'المد الطبيعي', MonfaselMaddRule: 'المد المنفصل', MottaselMaddRule: 'المد المتصل', MottaselMaddPauseRule: 'المد المتصل وقفًا',
@@ -294,6 +296,7 @@
       if (ec === gc) continue;
       if (unsure(j1, j2, opt.minProbJali)) continue;
       if (tag === 'replace' && ec.length === 1 && gc.length === 1 && HARAKAT.has(ec) && HARAKAT.has(gc)) notes[w].push({ rule: 'vowel', sev: 'jali', msg: 'الحركة: ' + VOWEL[gc] + ' بدل ' + VOWEL[ec] });
+      else if (tag === 'replace' && ec.length === 1 && gc.length === 1 && ITBAQ[ec] && ITBAQ[ec].includes(gc)) add(w, 'itbaq', 'khafi', 'الإطباق والتفخيم: نطقتَ «' + gc + '» مرققة بدل «' + ec + '»');
       else if (tag === 'replace') add(w, 'letter', 'jali', 'نطقتَ «' + got + '» بدل «' + exp + '»');
       else if (tag === 'delete') { if (exp.length === 1 && (LONG.has(exp) || HARAKAT.has(exp))) continue; add(w, 'dropped', 'jali', 'سقط صوت: «' + exp + '»'); }
       else if (tag === 'insert') {

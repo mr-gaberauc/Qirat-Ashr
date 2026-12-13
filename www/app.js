@@ -50,7 +50,7 @@
   DB = DB || {};
   DB.kids = DB.kids || []; DB.assignments = DB.assignments || []; DB.sessions = DB.sessions || []; DB.notes = DB.notes || [];
   DB.pin = DB.pin || ''; DB.settings = Object.assign({ record: true, showHeard: true, engine: 'auto', pin: true, autoDel: false, tajweed: true, tjSoft: true }, DB.settings || {});
-  DB.plans = DB.plans || [];
+  DB.plans = DB.plans || []; DB.programs = DB.programs || [];
   DB.kids.forEach((k, i) => { if (!k.color) k.color = COLORS[i % COLORS.length]; });
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) { toast('تعذّر الحفظ على هذا الجهاز'); } };
 
@@ -76,7 +76,7 @@
     const out = [];
     Q.forEach((ayat, si) => ayat.forEach(([a, t, pg, jz]) => {
       const s = si + 1;
-      const ok = r.kind === 'ayat' ? s === r.s && a >= r.from && a <= r.to : r.kind === 'surah' ? s >= r.from && s <= (r.to || r.from) : r.kind === 'juz' ? jz >= r.from && jz <= (r.to || r.from) : pg >= r.from && pg <= (r.to || r.from);
+      const ok = r.kind === 'plist' ? r.pages.includes(pg) : r.kind === 'ayat' ? s === r.s && a >= r.from && a <= r.to : r.kind === 'surah' ? s >= r.from && s <= (r.to || r.from) : r.kind === 'juz' ? jz >= r.from && jz <= (r.to || r.from) : pg >= r.from && pg <= (r.to || r.from);
       if (ok) out.push({ s, a, t, pg, jz });
     }));
     return out;
@@ -122,6 +122,7 @@
   }
   const sessionSegs = (s) => s.pages.reduce((a, p) => a.concat(p.segs || []), []);
   function rangeTitle(r) {
+    if (r.kind === 'plist') { const p = r.pages, c = p.every((x, i) => !i || x === p[i - 1] + 1); return p.length === 1 ? 'الصفحة ' + ar(p[0]) : c ? 'الصفحات ' + ar(p[0]) + '–' + ar(p[p.length - 1]) : ar(p.length) + ' صفحات للمراجعة'; }
     if (r.kind === 'ayat') return 'سورة ' + surahName(r.s) + ' ' + ar(r.from) + (r.to > r.from ? '–' + ar(r.to) : '');
     if (r.kind === 'surah') return r.to && r.to !== r.from ? 'من سورة ' + surahName(r.from) + ' إلى سورة ' + surahName(r.to) : 'سورة ' + surahName(r.from);
     if (r.kind === 'juz') return r.to && r.to !== r.from ? 'الأجزاء ' + ar(r.from) + '–' + ar(r.to) : 'الجزء ' + ar(r.from);
@@ -244,6 +245,7 @@
   // متطلبات الورد قبل التسميع: استماع وقراءة نظرًا
   function progOf(kind, obj) {
     if (kind === 'asg') return (obj.prog = obj.prog || { listen: 0, read: 0 });
+    if (kind === 'prh') { const pr = DB.programs.find((x) => x.hifz === obj), h = pr && nextHifz(pr), key = h ? h.start + ':' + h.end : '-'; if (!obj.prog || obj.prog.key !== key) obj.prog = { key, listen: 0, read: 0 }; return obj.prog; }
     const r = portionOf(obj), key = r.s + ':' + r.from + ':' + r.to;
     if (!obj.prog || obj.prog.key !== key) obj.prog = { key, listen: 0, read: 0 };
     return obj.prog;
@@ -251,13 +253,14 @@
   const reqOf = (obj) => ({ listen: obj.reqListen || 0, read: obj.reqRead || 0 });
   const readyToRecite = (kind, obj) => { const p = progOf(kind, obj), q = reqOf(obj); return p.listen >= q.listen && p.read >= q.read; };
   function bump(kind, id, what) {
-    const obj = kind === 'asg' ? DB.assignments.find((x) => x.id === id) : DB.plans.find((x) => x.id === id); if (!obj) return;
+    const obj = kind === 'asg' ? DB.assignments.find((x) => x.id === id) : kind === 'prh' ? (DB.programs.find((x) => x.id === id) || {}).hifz : DB.plans.find((x) => x.id === id); if (!obj) return;
     const p = progOf(kind, obj); p[what]++; save();
     const q = reqOf(obj), need = what === 'listen' ? q.listen : q.read;
     toast((what === 'listen' ? 'أتممت استماعًا' : 'أتممت قراءة') + ' (' + ar(need ? Math.min(p[what], need) : p[what]) + (need ? ' من ' + ar(need) : '') + ')');
   }
   function stepsHTML(kind, obj, reciteLabel, reciteDone) {
     const p = progOf(kind, obj), q = reqOf(obj), ready = readyToRecite(kind, obj);
+    if (kind === 'prh' && !obj.id) { const pr = DB.programs.find((x) => x.hifz === obj); if (pr) Object.defineProperty(obj, 'id', { value: pr.id, enumerable: false, configurable: true }); }
     const row = (done, label, cnt, act) => '<div class="step' + (done ? ' done' : '') + '"><span class="tick">' + (done ? ic('check', ' style="width:16px;height:16px"') : '') + '</span><div class="grow">' + label + (cnt ? ' <span class="sub">' + cnt + '</span>' : '') + '</div>' + (act || '') + '</div>';
     let h = '<div class="steps">';
     if (q.listen) h += row(p.listen >= q.listen, 'استمع للمقطع ' + ar(q.listen) + ' مرات', '(' + ar(Math.min(p.listen, q.listen)) + '/' + ar(q.listen) + ')', '<button class="btn sm soft" data-act="listen" data-kind="' + kind + '" data-id="' + obj.id + '">' + ic('head', ' style="width:18px;height:18px"') + 'استمع</button>');
@@ -285,29 +288,40 @@
       const st = asgStatus(a), all = st.approved === st.total, submitted = st.todo === 0 && st.redo === 0;
       const pct = Math.round(((st.approved + st.pending) / st.total) * 100);
       return '<div class="card' + (all ? ' doneCard' : '') + '"><div class="asg"><div class="ring">' + ringSVG([[st.approved / st.total, '#17835f'], [st.pending / st.total, '#c39a4a']], 74, 8) + '<b>' + (all ? ic('check', ' style="width:30px;height:30px;color:#17835f"') : ar(pct) + '٪') + '</b></div>' +
-        '<div class="grow"><h3>' + esc(a.title) + '</h3><div class="sub">' + esc(a.span || '') + '</div><div class="btns" style="margin-top:6px"><span class="chip">' + (a.date === today() ? 'وِرد اليوم' : esc(a.date)) + '</span><span class="chip">' + (a.mode === 'visible' ? 'نظرًا' : 'من الحفظ') + '</span>' +
+        '<div class="grow"><h3>' + esc(a.title) + '</h3><div class="sub">' + esc(a.span || '') + '</div><div class="btns" style="margin-top:6px"><span class="chip">' + (a.date === today() ? 'وِرد اليوم' : esc(a.date)) + '</span><span class="chip">' + 'غيبًا' + '</span>' +
         (all ? '<span class="chip g">' + ic('check', ' style="width:14px;height:14px"') + 'اعتمده ولي الأمر</span>' : submitted ? '<span class="chip y">' + ic('check', ' style="width:14px;height:14px"') + 'أتممته</span>' : st.redo ? '<span class="chip r">' + ar(st.redo) + ' للإعادة</span>' : '') + '</div></div></div>' +
         '<div class="legend"><span><i class="dot" style="background:#17835f"></i>اعتمدها ولي الأمر ' + ar(st.approved) + '</span><span><i class="dot" style="background:#c39a4a"></i>بانتظاره ' + ar(st.pending) + '</span><span>من ' + ar(st.total) + ' صفحة</span></div>' +
         (all ? '' : submitted ? '<p class="note" style="margin:12px 0 0">أحسنت! سلّمت الوِرد كاملًا، وهو الآن عند ولي أمرك.</p>' : stepsHTML('asg', a, (st.approved + st.pending ? 'أكمل التسميع من الحفظ' : 'سمِّعه') + ' (' + ar(st.todo + st.redo) + ' صفحة متبقية)', false)) + '</div>';
     };
     const open = asgs.filter((a) => { const st = asgStatus(a); return st.approved < st.total; }), done = asgs.filter((a) => { const st = asgStatus(a); return st.approved === st.total; });
     const plans = DB.plans.filter((x) => x.kidId === kidId && !x.stopped);
+    const progs = DB.programs.filter((x) => x.kidId === kidId && !x.stopped);
     const log = ss.slice().sort((a, b) => b.startedAt - a.startedAt).slice(0, 25).map((x) =>
       '<button class="logrow" data-sv="' + x.id + '"><div class="grow"><b>' + esc(segsText(sessionSegs(x), true)) + '</b><div class="sub">' + esc(whenText(x.startedAt)) + ' · ' + ar(x.pages.length) + ' صفحة' + (x.noReview ? '' : ' · ' + ar(avgScore(x)) + '٪') + '</div></div>' + statusIcon(x) + '</button>').join('');
     app.innerHTML =
       '<div class="hero"><div class="bar"><button class="ibtn" id="back">' + ic('back') + '</button><div class="grow"><p style="margin:0">السلام عليكم</p><h1>' + esc(kid.name) + '</h1></div>' + avatar(kid, 'lg') + '</div>' +
       '<div class="stats"><div class="stat"><b>' + ar(week) + '</b><span>صفحة هذا الأسبوع</span></div><div class="stat"><b>' + ar(streak(kidId)) + '</b><span>أيام متتالية</span></div><div class="stat"><b>' + (acc ? ar(acc) + '٪' : '—') + '</b><span>متوسط الدقة</span></div></div></div>' +
-      '<div class="wrap"><div class="h2">خطة الحفظ</div>' + (plans.map((x) => planCard(x, true)).join('') || '<div class="card empty" style="padding:18px">' + ic('book') + '<div>لا توجد خطة حفظ بعد. يضيفها ولي أمرك من لوحته ← «الحفظ».</div></div>') +
+      '<div class="wrap">' + (progs.length ? '<div class="h2">ورد اليوم</div>' + progs.map((x) => programCard(x, true)).join('') : '') +
+      (plans.length || !progs.length ? '<div class="h2">خطة الحفظ</div>' + (plans.map((x) => planCard(x, true)).join('') || '<div class="card empty" style="padding:18px">' + ic('book') + '<div>لا توجد خطة حفظ بعد. يضيفها ولي أمرك من لوحته ← «الحفظ».</div></div>') : '') +
       '<div class="h2">أوراد المراجعة</div>' + (open.map(card).join('') || '<div class="card empty" style="padding:18px">' + ic('list') + '<div>لا يوجد وِرد مراجعة الآن.</div></div>') +
       (done.length ? '<details class="card"><summary>' + ic('check') + 'أوراد منجزة (' + ar(done.length) + ')</summary>' + done.map(card).join('') + '</details>' : '') +
       '<div class="h2">تسميع حر واستماع</div><div class="two"><button class="btn soft" id="free">' + ic('mic') + 'سمِّع سورة</button><button class="btn soft" id="lis">' + ic('head') + 'استمع واحفظ</button></div>' +
       '<div class="h2">سجلّي</div>' + (log ? '<div class="card" style="padding:4px 12px">' + log + '</div>' : '<div class="card empty" style="padding:18px">لم تسمّع شيئًا بعد.</div>') + '</div>';
     $('back').onclick = home;
     $('lis').onclick = () => pickListen(kidId);
-    $('free').onclick = () => pickSurah((s, mode) => startRecite({ kidId, range: { kind: 'surah', from: s }, mode, title: 'سورة ' + surahName(s) }));
+    $('free').onclick = () => pickSurah((s) => startRecite({ kidId, range: { kind: 'surah', from: s }, mode: 'hidden', title: 'سورة ' + surahName(s) }), true);
+    app.querySelectorAll('[data-prr]').forEach((b) => (b.onclick = () => { const pr = DB.programs.find((x) => x.id === b.dataset.prr), r = nextRev(pr); if (r) startRecite({ kidId, range: r.range, title: 'مراجعة: ' + rangeTitle(r.range), programId: pr.id, part: 'rev', revWraps: r.wraps }); }));
+    app.querySelectorAll('[data-prd]').forEach((b) => (b.onclick = () => { const pr = DB.programs.find((x) => x.id === b.dataset.prd), pages = redoPages(pr); if (pages.length) startRecite({ kidId, range: { kind: 'plist', pages }, title: 'إعادة: ' + rangeTitle({ kind: 'plist', pages }), programId: pr.id, part: 'redo' }); }));
     app.querySelectorAll('[data-sv]').forEach((b) => (b.onclick = () => result(DB.sessions.find((x) => x.id === b.dataset.sv), () => kidHome(kidId), true)));
     app.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => {
       const kind = b.dataset.kind, id = b.dataset.id, act = b.dataset.act;
+      if (kind === 'prh') {
+        const pr = DB.programs.find((x) => x.id === id), h = nextHifz(pr); if (!h) return;
+        const title = 'حفظ: ' + rangeTitle(h.range);
+        if (act === 'listen') return listen({ range: h.range, title, back: () => kidHome(kidId), onPass: () => bump('prh', id, 'listen') });
+        if (act === 'read') return startRecite({ kidId, range: h.range, title: 'قراءة نظرًا: ' + title, purpose: 'read', target: { kind: 'prh', id } });
+        return startRecite({ kidId, range: h.range, title, programId: id, part: 'hifz', portionEnd: h.end });
+      }
       const obj = kind === 'asg' ? DB.assignments.find((x) => x.id === id) : DB.plans.find((x) => x.id === id);
       const range = kind === 'asg' ? obj.range : portionOf(obj), title = kind === 'asg' ? obj.title : 'حفظ: ' + rangeTitle(range);
       if (act === 'listen') listen({ range, title, back: () => kidHome(kidId), onPass: () => bump(kind, id, 'listen') });
@@ -455,9 +469,9 @@
     if (o.onlyPages && o.onlyPages.length) pages = pages.filter((p) => o.onlyPages.includes(p.page));
     if (!pages.length) return toast('لا توجد صفحات في هذا النطاق');
     stopListen();
-    const session = { id: uid(), kidId: o.kidId, purpose: o.purpose || 'recite', target: o.target || null, noReview: o.purpose === 'read' || undefined, planId: o.planId || null, assignmentId: o.assignmentId || null, title: o.title, range: o.range, mode: o.mode, startedAt: Date.now(), pages: [], submitted: false };
+    const session = { id: uid(), kidId: o.kidId, programId: o.programId || null, part: o.part || null, portionEnd: o.portionEnd, revWraps: o.revWraps || undefined, purpose: o.purpose || 'recite', target: o.target || null, noReview: o.purpose === 'read' || undefined, planId: o.planId || null, assignmentId: o.assignmentId || null, title: o.title, range: o.range, mode: o.mode, startedAt: Date.now(), pages: [], submitted: false };
     DB.sessions.push(session); save();
-    R = { session, sessionId: session.id, pages, pi: 0, mode: o.mode, engine: engineOn() ? 'speech' : 'manual', listening: false, kidId: o.kidId, seg: 0 };
+    R = { session, sessionId: session.id, pages, pi: 0, mode: o.purpose === 'read' ? 'visible' : 'hidden', engine: engineOn() ? 'speech' : 'manual', listening: false, kidId: o.kidId, seg: 0 };
     if (Nat && DB.settings.pin) Nat.pin({ on: true }).catch(() => {});
     BACK = () => finishRecite();
     app.innerHTML =
@@ -466,8 +480,8 @@
       '<div class="page"><div class="page-in"><div class="pg-meta"><span id="pgS"></span><span id="pgJ"></span></div><div class="quran" id="quran"></div><div class="pg-num"><span id="pgN"></span></div></div></div>' +
       '<div class="heard" id="heard"></div><div class="spacer"></div><div class="dock" id="dock"></div>';
     $('rcBack').onclick = () => finishRecite();
-    const eye = () => { $('eye').innerHTML = ic(R.mode === 'visible' ? 'eyeOff' : 'eye'); $('quran').classList.toggle('show', R.mode === 'visible'); };
-    $('eye').onclick = () => { R.mode = R.mode === 'visible' ? 'hidden' : 'visible'; eye(); };
+    // التسميع غيبًا دائمًا؛ إظهار النص فقط في القراءة نظرًا
+    const eye = () => { $('quran').classList.toggle('show', R.mode === 'visible'); $('eye').classList.add('hidden'); };
     loadPage(0); eye(); dock();
     if (!engineOn() && DB.settings.engine !== 'manual') toast('هذا الجهاز لا يدعم التعرف على الصوت، فعّلنا الوضع اليدوي', 4000);
   }
@@ -553,6 +567,7 @@
     stopRecite();
     if (!sess.pages.length) { DB.sessions = DB.sessions.filter((s) => s.id !== sess.id); save(); return kidHome(kidId); }
     sess.endedAt = Date.now(); sess.submitted = true;
+    if (sess.programId) programAdvance(sess);
     if (sess.purpose === 'read' && sess.target && sess.pages.filter((p) => !p.partial).length >= buildPages(sess.range).length) bump(sess.target.kind, sess.target.id, 'read');
     const kid = kidById(kidId);
     const text = (kid ? kid.name : 'الطفل') + (sess.purpose === 'read' ? ' قرأ نظرًا ' : ' سمّع ') + segsText(sessionSegs(sess), true) + ' · ' + ar(sess.pages.length) + ' صفحة · الدقة ' + ar(avgScore(sess)) + '٪';
@@ -604,6 +619,8 @@
   }
 
   /* ================= تصحيح التجويد (في الخلفية) ================= */
+  // تقرير التجويد للأحكام فقط: المدود والغنة والإخفاء والإقلاب والإدغام والقلقلة والإطباق
+  const TAJ_RULE = (r) => /Madd/.test(r) || ['ikhfa', 'iqlab', 'idgham', 'idgham_ghunnah', 'ghunnah', 'qalqalah', 'itbaq'].includes(r);
   const TJ = (() => {
     let worker = null, seq = 0, busy = false, failed = false;
     const pending = {}, q = [];
@@ -634,7 +651,7 @@
         if (!ayat.length) return;
         const r = await run(x, ayat);
         const notes = [];
-        r.notes.forEach((n) => { const wi = idx[n.s + ':' + n.a + ':' + n.i]; if (wi == null || n.rule === 'word' || [0, 3, 7].includes(p.states[wi])) return; notes.push({ w: wi, rule: n.rule, sev: n.sev, soft: n.soft, msg: n.msg }); });
+        r.notes.forEach((n) => { const wi = idx[n.s + ':' + n.a + ':' + n.i]; if (wi == null || !TAJ_RULE(n.rule) || [0, 3, 7].includes(p.states[wi])) return; notes.push({ w: wi, rule: n.rule, sev: n.sev, soft: n.soft, msg: n.msg }); });
         p.tj = { notes, sim: Math.round(r.sim * 100), at: Date.now() };
       } catch (e) { p.tj = { err: String(e.message || e), notes: [] }; }
       finally { delete p.tjBusy; save(); listeners.forEach((f) => f(sid, page)); }
@@ -810,6 +827,155 @@
     pickSurah((s2) => listen({ range: { kind: 'surah', from: s2 }, title: 'سورة ' + surahName(s2), back: () => kidHome(kidId), recite: () => startRecite({ kidId, range: { kind: 'surah', from: s2 }, mode: 'hidden', title: 'سورة ' + surahName(s2) }) }), true);
   }
 
+  /* ================= برنامج الحفظ والمراجعة المقترح ================= */
+  // الحفظ الجديد يُقاس بالكلمات (الصفحة ≈ ١٢٨ كلمة) حتى يصلح لأي ترتيب؛ والمراجعة بالصفحات
+  const WPP = 128.2;
+  let AY = null; const ORD = {};
+  function ayList() {
+    if (AY) return AY;
+    AY = []; Q.forEach((ayat, si) => ayat.forEach(([a, t, pg, jz]) => AY.push({ s: si + 1, a, pg, jz, w: (IML[si][a - 1] || '').split(' ').length })));
+    return AY;
+  }
+  // fwd: من الفاتحة للأمام. back: من الناس صعودًا (سورة سورة، والآيات بترتيبها)
+  function order(dir) {
+    if (ORD[dir]) return ORD[dir];
+    const L = ayList(), idx = L.map((_, i) => i);
+    if (dir === 'back') { const by = {}; idx.forEach((i) => (by[L[i].s] = by[L[i].s] || []).push(i)); ORD[dir] = []; for (let s = 114; s >= 1; s--) ORD[dir].push(...by[s]); }
+    else ORD[dir] = idx;
+    return ORD[dir];
+  }
+  function initialSet(pr) { const pages = new Set(pr.memPages || []), out = new Set(); ayList().forEach((x, i) => { if (pages.has(x.pg)) out.add(i); }); return out; }
+  function memSet(pr) { const m = initialSet(pr), o = order(pr.hifz.dir); for (let i = 0; i < pr.hifz.idx && i < o.length; i++) m.add(o[i]); return m; }
+  function poolPages(pr) {
+    const m = memSet(pr), tot = {}, got = {};
+    ayList().forEach((x, i) => { tot[x.pg] = (tot[x.pg] || 0) + 1; if (m.has(i)) got[x.pg] = (got[x.pg] || 0) + 1; });
+    return Object.keys(tot).map(Number).filter((pg) => got[pg] === tot[pg]).sort((a, b) => a - b);
+  }
+  // مقدار الحفظ التالي: آيات متتالية من نفس السورة حتى يبلغ المقدار اليومي
+  function nextHifz(pr) {
+    const o = order(pr.hifz.dir), L = ayList(), init = initialSet(pr);
+    let i = pr.hifz.idx;
+    while (i < o.length && init.has(o[i])) i++;
+    if (i >= o.length) return null;
+    const start = i, s = L[o[i]].s, target = Math.max(1, pr.hifz.per * WPP);
+    let words = 0, end = i;
+    while (end < o.length && L[o[end]].s === s && !init.has(o[end])) { words += L[o[end]].w; if (words >= target) break; end++; }
+    if (end >= o.length || L[o[end]].s !== s || init.has(o[end])) end--;
+    return { range: { kind: 'ayat', s, from: L[o[start]].a, to: L[o[end]].a }, start, end };
+  }
+  function nextRev(pr) {
+    const pool = poolPages(pr); if (!pool.length) return null;
+    const per = Math.max(1, Math.round(pr.rev.per));
+    let k = pool.findIndex((pg) => pg >= (pr.rev.next || 0)); if (k < 0) k = 0;
+    const pages = pool.slice(k, k + per);
+    return { range: { kind: 'plist', pages }, wraps: k + per >= pool.length, pool: pool.length };
+  }
+  const isActiveDay = (pr) => (pr.days || [0, 1, 2, 3, 4, 5, 6]).includes(new Date().getDay());
+  function redoPages(pr) {
+    const out = [];
+    DB.sessions.filter((x) => x.programId === pr.id && x.submitted).forEach((x) => x.pages.forEach((p) => { if (p.decision === 'redo' && !p.redoneAt) out.push(p.page); }));
+    return [...new Set(out)];
+  }
+  // بعد تسليم ورد البرنامج كاملًا ينتقل البرنامج تلقائيًا
+  function programAdvance(sess) {
+    const pr = DB.programs.find((x) => x.id === sess.programId); if (!pr) return;
+    const full = sess.pages.length && !sess.pages.some((p) => p.partial) && sess.pages.length >= buildPages(sess.range).length;
+    if (!full) return;
+    if (sess.part === 'hifz') { pr.hifz.idx = sess.portionEnd + 1; pr.hifz.lastDate = today(); pr.hifz.done = (pr.hifz.done || 0) + 1; }
+    else if (sess.part === 'rev') {
+      const last = Math.max(...sess.range.pages); pr.rev.lastDate = today();
+      if (sess.revWraps) { pr.rev.next = 0; pr.rev.cycle = (pr.rev.cycle || 1) + 1; pr.rev.per = Math.min(pr.rev.max, pr.rev.per * (1 + pr.rev.growth)); }
+      else pr.rev.next = last + 1;
+    } else if (sess.part === 'redo') {
+      DB.sessions.filter((x) => x.programId === pr.id).forEach((x) => x.pages.forEach((p) => { if (p.decision === 'redo' && sess.range.pages.includes(p.page)) p.redoneAt = Date.now(); }));
+    }
+  }
+  const fmtPages = (n) => { const w = Math.floor(n), f = n - w; const fr = f >= 0.7 ? 'ثلاثة أرباع' : f >= 0.45 ? 'نصف' : f >= 0.2 ? 'ربع' : ''; if (!w) return fr ? fr + ' صفحة' : 'صفحة'; return (w === 1 ? 'صفحة' : w === 2 ? 'صفحتان' : ar(w) + ' صفحات') + (fr ? ' و' + fr : ''); };
+  function programCard(pr, forKid) {
+    const kid = kidById(pr.kidId), memPages = poolPages(pr).length, pctQ = Math.round((memPages / 604) * 100);
+    const h = pr.hifz.on ? nextHifz(pr) : null, r = pr.rev.on ? nextRev(pr) : null, redo = redoPages(pr);
+    const active = isActiveDay(pr);
+    let body = '';
+    if (forKid) {
+      if (!active) body += '<p class="note">اليوم إجازة من البرنامج. يمكنك المراجعة الحرة إن شئت.</p>';
+      if (redo.length) body += '<div class="pcard red"><div class="row"><div class="grow"><b>مطلوب إعادة</b><div class="sub">' + ar(redo.length) + ' صفحة طلب ولي أمرك إعادتها</div></div><button class="btn sm" data-prd="' + pr.id + '">' + ic('mic', ' style="width:18px;height:18px"') + 'أعد</button></div></div>';
+      if (pr.hifz.on && active) {
+        body += '<div class="pcard"><div class="sub">الحفظ الجديد</div>';
+        if (!h) body += '<b>أتممت الحفظ، بارك الله فيك</b>';
+        else if (pr.hifz.lastDate === today()) body += '<b>' + ic('check', ' style="width:16px;height:16px;vertical-align:-3px;color:#17835f"') + ' أتممت حفظ اليوم</b><div class="sub">غدًا: ' + esc(rangeTitle(h.range)) + '</div>';
+        else body += '<h3>' + esc(rangeTitle(h.range)) + '</h3>' + stepsHTML('prh', pr.hifz, 'سمِّعه من الحفظ', false);
+        body += '</div>';
+      }
+      if (pr.rev.on && active) {
+        body += '<div class="pcard"><div class="sub">المراجعة · الدورة ' + ar(pr.rev.cycle || 1) + '</div>';
+        if (!r) body += '<b>تبدأ المراجعة بعد أن تحفظ أول صفحة كاملة</b>';
+        else if (pr.rev.lastDate === today()) body += '<b>' + ic('check', ' style="width:16px;height:16px;vertical-align:-3px;color:#17835f"') + ' أتممت مراجعة اليوم</b>';
+        else body += '<div class="row"><div class="grow"><h3>' + esc(rangeTitle(r.range)) + '</h3><div class="sub">' + esc(rangeSpan(r.range)) + '</div></div><button class="btn sm" data-prr="' + pr.id + '">' + ic('mic', ' style="width:18px;height:18px"') + 'سمِّع</button></div>';
+        body += '</div>';
+      }
+      return '<div class="card plan">' + body + '</div>';
+    }
+    const left = h ? order(pr.hifz.dir).length - h.start : 0;
+    const leftW = h ? order(pr.hifz.dir).slice(h.start).reduce((a, i) => a + ayList()[i].w, 0) : 0;
+    const daysW = (pr.days || []).length || 7, weeks = pr.hifz.per ? leftW / WPP / pr.hifz.per / daysW : 0;
+    return '<div class="card plan"><div class="row">' + avatar(kid, 'sm') + '<div class="grow"><h3>' + esc(kid ? kid.name : '') + '</h3><div class="sub">يحفظ ' + ar(memPages) + ' صفحة (' + ar(pctQ) + '٪ من المصحف) · ' + ar(daysW) + ' أيام أسبوعيًا</div></div></div>' +
+      '<div class="mini"><i class="ok" style="width:' + pctQ + '%"></i></div>' +
+      (pr.hifz.on ? '<div class="pline"><b>الحفظ:</b> ' + fmtPages(pr.hifz.per) + ' يوميًا · التالي: ' + esc(h ? rangeTitle(h.range) : 'اكتمل') + (h && weeks ? ' · الختم بعد نحو ' + ar(Math.ceil(weeks / 4.35)) + ' شهرًا' : '') + '</div>' : '') +
+      (pr.rev.on ? '<div class="pline"><b>المراجعة:</b> ' + ar(Math.round(pr.rev.per)) + ' صفحات يوميًا (الدورة ' + ar(pr.rev.cycle || 1) + ') · تزيد ' + ar(Math.round(pr.rev.growth * 100)) + '٪ بعد كل دورة حتى ' + ar(pr.rev.max) + ' صفحة' + (r ? ' · التالي: ' + esc(rangeTitle(r.range)) : '') + '</div>' : '') +
+      (redo.length ? '<div class="pline" style="color:var(--red)">مطلوب إعادة ' + ar(redo.length) + ' صفحة</div>' : '') +
+      '<div class="btns" style="margin-top:10px"><button class="btn sm line" data-prstop="' + pr.id + '">إيقاف البرنامج</button></div></div>';
+  }
+
+  // معالج إعداد البرنامج: ولي الأمر يُدخل ما يحفظه الابن وهدفه، والتطبيق يقترح الورد
+  function programWizard() {
+    const st = { kid: DB.kids[0].id, mem: new Set(), dir: 'back', days: 6, goal: 12, per: null, rev: 10, growth: 0.2, max: 20, rl: 3, rr: 3, hifz: true, revOn: true };
+    const JUZ = Array.from({ length: 30 }, (_, i) => i + 1);
+    const juzPages = (j) => [...new Set(ayList().filter((x) => x.jz === j).map((x) => x.pg))];
+    const segBtns = (id, vals, cur, lab) => '<div class="seg wrap" id="' + id + '">' + vals.map((v) => '<button data-v="' + v + '"' + (v === cur ? ' class="on"' : '') + '>' + lab(v) + '</button>').join('') + '</div>';
+    openModal('<h2>برنامج حفظ ومراجعة مقترح</h2>' +
+      '<div class="field"><label>الابن</label><select id="wK">' + DB.kids.map((k) => '<option value="' + k.id + '">' + esc(k.name) + '</option>').join('') + '</select></div>' +
+      '<div class="field"><label>ماذا يحفظ الآن؟ (اضغط على الأجزاء التي يحفظها)</label><div class="juz" id="wJ">' + JUZ.map((j) => '<button data-j="' + j + '">' + ar(j) + '</button>').join('') + '</div><div class="sub" id="wJs" style="margin-top:6px"></div></div>' +
+      '<div class="field"><label>يبدأ الحفظ الجديد</label>' + segBtns('wDir', ['back', 'fwd'], st.dir, (v) => (v === 'back' ? 'من الناس صعودًا' : 'من الفاتحة للأمام')) + '</div>' +
+      '<div class="field"><label>أيام البرنامج في الأسبوع</label>' + segBtns('wD', [5, 6, 7], st.days, (v) => ar(v) + ' أيام') + '<div class="sub" style="margin-top:4px">الإجازة: الجمعة' + '<span id="wOff"></span></div></div>' +
+      '<div class="field"><label>يريد أن يختم الحفظ خلال</label>' + segBtns('wG', [6, 12, 24, 36, 60], st.goal, (v) => (v < 12 ? ar(v) + ' أشهر' : v === 12 ? 'سنة' : v === 24 ? 'سنتين' : ar(v / 12) + ' سنوات')) + '</div>' +
+      '<div class="field"><label>أو اختر مقدار الحفظ اليومي مباشرة</label>' + segBtns('wP', [0.25, 0.5, 1, 1.5, 2], st.per, fmtPages) + '</div>' +
+      '<div class="field"><label>المراجعة: تبدأ بكم صفحة يوميًا؟</label>' + segBtns('wR', [5, 10, 15, 20], st.rev, (v) => ar(v)) + '</div>' +
+      '<div class="two"><div class="field"><label>زيادة بعد كل دورة</label>' + segBtns('wGr', [0, 0.1, 0.2, 0.3], st.growth, (v) => (v ? ar(v * 100) + '٪' : 'لا')) + '</div><div class="field"><label>حد أقصى يوميًا</label>' + segBtns('wM', [10, 20, 30, 40], st.max, (v) => ar(v)) + '</div></div>' +
+      '<div class="field"><label>قبل تسميع الحفظ الجديد</label><div class="two"><div>' + segBtns('wRl', [0, 1, 3, 5], st.rl, (v) => (v ? 'يستمع ' + ar(v) : 'بلا استماع')) + '</div><div>' + segBtns('wRr', [0, 1, 3, 5], st.rr, (v) => (v ? 'يقرأ ' + ar(v) : 'بلا قراءة')) + '</div></div></div>' +
+      '<div class="note" id="wSum"></div><button class="btn block" id="wOk" style="margin-top:12px">اعتماد البرنامج</button>', (sh) => {
+      const sum = () => {
+        const memP = new Set(); st.mem.forEach((j) => juzPages(j).forEach((p) => memP.add(p)));
+        $('wJs').textContent = st.mem.size ? 'يحفظ ' + ar(st.mem.size) + ' جزءًا (' + ar(memP.size) + ' صفحة)' : 'لم يبدأ الحفظ بعد';
+        const tmp = { memPages: [...memP], hifz: { dir: st.dir, idx: 0, per: 1 } };
+        const init = initialSet(tmp), leftW = order(st.dir).filter((i) => !init.has(i)).reduce((a, i) => a + ayList()[i].w, 0), leftP = leftW / WPP;
+        const studyDays = st.goal * 4.35 * st.days;
+        const per = st.per || Math.max(0.25, Math.round((leftP / studyDays) * 4) / 4);
+        st.perUsed = per;
+        const months = leftP / per / st.days / 4.35;
+        const cyc = memP.size ? Math.ceil(memP.size / st.rev) : 0;
+        $('wSum').innerHTML = '<b>المقترح:</b> حفظ ' + fmtPages(per) + ' يوميًا، ' + ar(st.days) + ' أيام في الأسبوع؛ يبقى ' + ar(Math.round(leftP)) + ' صفحة، فيختم بعد نحو <b>' + ar(Math.ceil(months)) + ' شهرًا</b>.<br>' +
+          (memP.size ? '<b>المراجعة:</b> ' + ar(st.rev) + ' صفحات يوميًا، فتتم الدورة الأولى على ' + ar(memP.size) + ' صفحة في ' + ar(cyc) + ' يومًا، ثم يزيد الورد ' + (st.growth ? ar(st.growth * 100) + '٪ بعد كل دورة حتى ' + ar(st.max) + ' صفحة' : 'كما هو') + '. وكل صفحة يتمّ حفظها تدخل المراجعة تلقائيًا.' : '<b>المراجعة:</b> تبدأ تلقائيًا مع أول صفحة يحفظها.');
+      };
+      const bind = (id, key, after) => sh.querySelectorAll('#' + id + ' button').forEach((b) => (b.onclick = () => { const v = b.dataset.v; st[key] = isNaN(+v) ? v : +v; sh.querySelectorAll('#' + id + ' button').forEach((x) => x.classList.toggle('on', x === b)); if (after) after(); sum(); }));
+      bind('wDir', 'dir'); bind('wD', 'days', () => ($('wOff').textContent = st.days === 5 ? ' والسبت' : st.days === 7 ? '' : '')); bind('wR', 'rev'); bind('wGr', 'growth'); bind('wM', 'max'); bind('wRl', 'rl'); bind('wRr', 'rr');
+      bind('wG', 'goal', () => { st.per = null; sh.querySelectorAll('#wP button').forEach((x) => x.classList.remove('on')); });
+      bind('wP', 'per', () => sh.querySelectorAll('#wG button').forEach((x) => x.classList.remove('on')));
+      $('wOff').textContent = ' ';
+      sh.querySelectorAll('#wJ button').forEach((b) => (b.onclick = () => { const j = +b.dataset.j; if (st.mem.has(j)) st.mem.delete(j); else st.mem.add(j); b.classList.toggle('on', st.mem.has(j)); sum(); }));
+      $('wK').onchange = () => (st.kid = $('wK').value);
+      sum();
+      $('wOk').onclick = () => {
+        const memP = new Set(); st.mem.forEach((j) => juzPages(j).forEach((p) => memP.add(p)));
+        const off = st.days === 7 ? [] : st.days === 6 ? [5] : [5, 6];
+        DB.programs = DB.programs.filter((x) => !(x.kidId === st.kid && !x.stopped));
+        DB.programs.push({ id: uid(), kidId: st.kid, createdAt: Date.now(), memPages: [...memP].sort((a, b) => a - b), days: [0, 1, 2, 3, 4, 5, 6].filter((d) => !off.includes(d)),
+          hifz: { on: true, dir: st.dir, idx: 0, per: st.perUsed, reqListen: st.rl, reqRead: st.rr },
+          rev: { on: true, per: st.rev, growth: st.growth, max: st.max, next: 0, cycle: 1 } });
+        save(); closeModal(); toast('تم اعتماد البرنامج'); parent('hifz');
+      };
+    });
+  }
+
   /* ================= ولي الأمر ================= */
   let tab = 'review';
   function parent(t) {
@@ -922,7 +1088,7 @@
         const kid = kidById(a.kidId), st = asgStatus(a);
         return '<div class="card"><div class="row">' + avatar(kid, 'sm') + '<div class="grow"><h3>' + esc(a.title) + '</h3><div class="sub">' + esc(a.span || '') + '</div></div><button class="btn sm line" data-ar="' + a.id + '">أرشفة</button></div>' +
           '<div class="mini"><i class="ok" style="width:' + (st.approved / st.total) * 100 + '%"></i><i class="pend" style="width:' + (st.pending / st.total) * 100 + '%"></i></div>' +
-          '<div class="legend"><span>' + esc(kid ? kid.name : '') + '</span><span>' + esc(a.date) + '</span><span>' + (a.mode === 'visible' ? 'نظرًا' : 'من الحفظ') + '</span><span>معتمد ' + ar(st.approved) + ' · بانتظارك ' + ar(st.pending) + ' · من ' + ar(st.total) + '</span></div></div>';
+          '<div class="legend"><span>' + esc(kid ? kid.name : '') + '</span><span>' + esc(a.date) + '</span><span>' + 'غيبًا' + '</span><span>معتمد ' + ar(st.approved) + ' · بانتظارك ' + ar(st.pending) + ' · من ' + ar(st.total) + '</span></div></div>';
       }).join('') || '<div class="card empty">' + ic('list') + '<div>لا توجد أوراد بعد</div></div>');
     $('newA').onclick = newAsg;
     el.querySelectorAll('[data-pdel]').forEach((b) => (b.onclick = () => { DB.plans.find((x) => x.id === b.dataset.pdel).stopped = true; save(); parent('plan'); }));
@@ -931,10 +1097,15 @@
   function tHifz(el) {
     if (!DB.kids.length) { el.innerHTML = '<div class="card empty" style="margin-top:10px">' + ic('users') + '<div>أضف ابنًا أولًا من تبويب «الأبناء»</div></div>'; return; }
     const plans = DB.plans.filter((x) => !x.stopped);
-    el.innerHTML = '<button class="btn gold block" id="newP" style="margin-top:6px">' + ic('plus') + 'خطة حفظ جديدة</button><div class="h2">خطط الحفظ</div>' +
+    const progs = DB.programs.filter((x) => !x.stopped);
+    el.innerHTML = '<button class="btn block" id="newPr" style="margin-top:6px">' + ic('star') + 'برنامج حفظ ومراجعة مقترح</button>' +
+      (progs.length ? '<div class="h2">البرامج</div>' + progs.map((x) => programCard(x, false)).join('') : '<p class="note" style="margin-top:10px">أدخل ما يحفظه الابن الآن ومدة الختم التي تريدها، ويقترح التطبيق ورد الحفظ اليومي وورد المراجعة الذي يزيد تلقائيًا بعد كل دورة.</p>') +
+      '<button class="btn soft block" id="newP" style="margin-top:14px">' + ic('plus') + 'خطة حفظ بسيطة (آيات يوميًا)</button><div class="h2">خطط الحفظ البسيطة</div>' +
       (plans.map((x) => planCard(x, false)).join('') || '<div class="card empty">' + ic('book') + '<div>لا توجد خطط حفظ بعد. حدّد للابن من أين يبدأ وكم آية يحفظ كل يوم، وكم مرة يستمع ويقرأ قبل التسميع.</div></div>');
     $('newP').onclick = newPlan;
+    $('newPr').onclick = programWizard;
     el.querySelectorAll('[data-pdel]').forEach((b) => (b.onclick = () => { DB.plans.find((x) => x.id === b.dataset.pdel).stopped = true; save(); parent('hifz'); }));
+    el.querySelectorAll('[data-prstop]').forEach((b) => (b.onclick = () => { DB.programs.find((x) => x.id === b.dataset.prstop).stopped = true; save(); parent('hifz'); }));
   }
   const reqFields = (lv, rv) => '<div class="field"><label>يستمع للمقطع قبل التسميع</label><div class="seg" id="rqL">' + [0, 1, 2, 3, 5].map((v) => '<button data-v="' + v + '"' + (v === lv ? ' class="on"' : '') + '>' + (v ? ar(v) + ' مرات' : 'لا') + '</button>').join('') + '</div></div>' +
     '<div class="field"><label>يقرؤه نظرًا بصوته قبل التسميع</label><div class="seg" id="rqR">' + [0, 1, 2, 3, 5].map((v) => '<button data-v="' + v + '"' + (v === rv ? ' class="on"' : '') + '>' + (v ? ar(v) + ' مرات' : 'لا') + '</button>').join('') + '</div></div>';
@@ -947,7 +1118,7 @@
     const nums = (n) => Array.from({ length: n }, (_, i) => '<option value="' + (i + 1) + '">' + ar(i + 1) + '</option>').join('');
     openModal('<h2>وِرد مراجعة جديد</h2><div class="field"><label>الابن</label><select id="aK">' + DB.kids.map((k) => '<option value="' + k.id + '">' + esc(k.name) + '</option>').join('') + '</select></div>' +
       '<div class="field"><label>المقدار</label><div class="seg"><button data-k="surah" class="on">سورة</button><button data-k="juz">جزء</button><button data-k="pages">صفحات</button></div></div><div class="two" id="aR"></div>' +
-      '<div class="field"><label>طريقة المراجعة</label><div class="seg"><button data-m="hidden" class="on">من الحفظ</button><button data-m="visible">نظرًا</button></div></div>' +
+      '<p class="note">التسميع يكون غيبًا والمصحف مخفي. إن أردت أن يقرأه نظرًا أولًا فاختر عدد مرات القراءة.</p>' +
       reqFields(0, 0) + '<div class="field"><label>التاريخ</label><input type="date" id="aD" value="' + today() + '"></div><p class="note" id="aI"></p><button class="btn block" id="aOk">حفظ الوِرد</button>', (sh) => {
       const rq = { rqL: 0, rqR: 0 }; bindReq(sh, rq);
       const range = () => { const f = +$('aF').value || 1, t = Math.max(f, +$('aT').value || f), mx = kind === 'pages' ? 604 : kind === 'juz' ? 30 : 114; return { kind, from: Math.min(f, mx), to: Math.min(t, mx) }; };

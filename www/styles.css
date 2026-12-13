@@ -221,3 +221,12 @@ details summary::-webkit-details-marker { display: none; }
 .doneCard { opacity: .9; }
 details.card > summary { padding: 2px 0; }
 .seg button { white-space: nowrap; }
+
+.juz { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 6px; }
+.juz button { height: 40px; border-radius: 11px; border: 1px solid var(--line); background: #fff; font-weight: 700; }
+.juz button.on { background: var(--green); color: #fff; border-color: var(--green); }
+.seg.wrap { flex-wrap: wrap; }
+.seg.wrap button { flex: 1 1 auto; }
+.pcard { border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin: 8px 0; background: #fff; }
+.pcard.red { border-color: #f0c2bd; background: #fff7f6; }
+.pline { font-size: 14px; margin-top: 8px; line-height: 1.7; }
