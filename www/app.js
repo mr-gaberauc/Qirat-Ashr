@@ -32,6 +32,7 @@
     list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2" fill="currentColor"/><circle cx="4.5" cy="12" r="1.2" fill="currentColor"/><circle cx="4.5" cy="18" r="1.2" fill="currentColor"/>',
     head: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="7" rx="1.5"/><rect x="17" y="14" width="4" height="7" rx="1.5"/>',
     redo: '<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5"/>',
+    send: '<path d="M21 3L3 10.5l7 2.5 2.5 7z"/><path d="M10 13l11-10"/>',
     trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   };
   const ic = (n, extra) => '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"' + (extra || '') + '>' + P[n] + '</svg>';
@@ -199,6 +200,7 @@
   /* ================= الرئيسية ================= */
   function home() {
     stopRecite(); BACK = null;
+    if (isKidDev()) return kidHome(DB.me);
     const badge = unread() + pendingReviews();
     const kidRows = DB.kids.map((k) => {
       const a = DB.assignments.filter((x) => x.kidId === k.id && !x.archived).sort((x, y) => x.date.localeCompare(y.date)).find((x) => { const st = asgStatus(x); return st.approved < st.total; });
@@ -283,7 +285,7 @@
   }
 
   function kidHome(kidId) {
-    stopRecite(); BACK = home;
+    stopRecite(); BACK = isKidDev() ? null : home;
     const kid = kidById(kidId); if (!kid) return home();
     const ss = DB.sessions.filter((s) => s.kidId === kidId && s.submitted);
     const rec = ss.filter((s) => !s.noReview);
@@ -302,22 +304,29 @@
     const open = asgs.filter((a) => { const st = asgStatus(a); return st.approved < st.total; }), done = asgs.filter((a) => { const st = asgStatus(a); return st.approved === st.total; });
     const plans = DB.plans.filter((x) => x.kidId === kidId && !x.stopped);
     const progs = DB.programs.filter((x) => x.kidId === kidId && !x.stopped);
+    const kctx = kidCtx(kidId);
     const log = ss.slice().sort((a, b) => b.startedAt - a.startedAt).slice(0, 25).map((x) =>
       '<button class="logrow" data-sv="' + x.id + '"><div class="grow"><b>' + esc(segsText(sessionSegs(x), true)) + '</b><div class="sub">' + esc(whenText(x.startedAt)) + ' · ' + ar(x.pages.length) + ' صفحة' + (x.noReview ? '' : ' · ' + ar(avgScore(x)) + '٪') + '</div></div>' + statusIcon(x) + '</button>').join('');
     app.innerHTML =
-      '<div class="hero"><div class="bar"><button class="ibtn" id="back">' + ic('back') + '</button><div class="grow"><p style="margin:0">السلام عليكم</p><h1>' + esc(kid.name) + '</h1></div>' + avatar(kid, 'lg') + '</div>' +
+      '<div class="hero"><div class="bar"><button class="ibtn" id="back">' + ic(isKidDev() ? 'gear' : 'back') + '</button><div class="grow"><p style="margin:0">السلام عليكم</p><h1>' + esc(kid.name) + '</h1></div>' + avatar(kid, 'lg') + '</div>' +
       '<div class="stats"><div class="stat"><b>' + ar(week) + '</b><span>صفحة هذا الأسبوع</span></div><div class="stat"><b>' + ar(streak(kidId)) + '</b><span>أيام متتالية</span></div><div class="stat"><b>' + (acc ? ar(acc) + '٪' : '—') + '</b><span>متوسط الدقة</span></div></div></div>' +
       '<div class="wrap"><div id="nud">' + nudgesHTML(kidNudges(kid)) + '</div>' + (progs.length ? '<div class="h2">ورد اليوم</div>' + progs.sort((a, b) => (a.type === 'hifz' ? -1 : 1)).map((x) => programCard(x, true)).join('') : '') +
+      (isKidDev() ? (() => { const n = unsentSessions(kidId).length; return '<div class="card row link"><div class="grow"><b>ولي الأمر</b><div class="sub">' + (n ? ar(n) + ' تسميع لم يصل لولي أمرك بعد' : 'كل تسميعك وصل لولي أمرك') + (DB.lastRecvParent ? ' · آخر ورد منه ' + esc(whenText(DB.lastRecvParent)) : '') + '</div></div><button class="btn sm' + (n ? '' : ' soft') + '" id="toP">' + ic('send', ' style="width:18px;height:18px"') + 'ابعت</button></div>'; })() : '') +
+      '<div class="h2">نجومي وأوسمتي</div>' + badgesHTML(kidId, kctx) +
       (plans.length || !progs.length ? '<div class="h2">خطة الحفظ</div>' + (plans.map((x) => planCard(x, true)).join('') || '<div class="card empty" style="padding:18px">' + ic('book') + '<div>لا توجد خطة حفظ بعد. يضيفها ولي أمرك من لوحته ← «الحفظ».</div></div>') : '') +
       '<div class="h2">أوراد المراجعة</div>' + (open.map(card).join('') || '<div class="card empty" style="padding:18px">' + ic('list') + '<div>لا يوجد وِرد مراجعة الآن.</div></div>') +
       (done.length ? '<details class="card"><summary>' + ic('check') + 'أوراد منجزة (' + ar(done.length) + ')</summary>' + done.map(card).join('') + '</details>' : '') +
       '<div class="h2">تسميع حر واستماع</div><div class="two"><button class="btn soft" id="free">' + ic('mic') + 'سمِّع سورة</button><button class="btn soft" id="lis">' + ic('head') + 'استمع واحفظ</button></div>' +
       '<div class="h2">سجلّي</div>' + (log ? '<div class="card" style="padding:4px 12px">' + log + '</div>' : '<div class="card empty" style="padding:18px">لم تسمّع شيئًا بعد.</div>') + '</div>';
-    $('back').onclick = home;
-    bindNudges($('nud'), { listen: () => pickListen(kidId) }, () => kidHome(kidId));
+    $('back').onclick = isKidDev() ? () => withPin(() => parent('set')) : home;
+    if ($('toP')) $('toP').onclick = sendToParent;
+    bindNudges($('nud'), { listen: () => pickListen(kidId), sendp: sendToParent }, () => kidHome(kidId));
+    $('allB').onclick = () => allBadges(kctx);
+    app.querySelectorAll('[data-cert]').forEach((b) => (b.onclick = () => certificate(kid, +b.dataset.cert)));
+    celebrate(kid, kctx);
     $('lis').onclick = () => pickListen(kidId);
     $('free').onclick = () => pickSurah((s) => startRecite({ kidId, range: { kind: 'surah', from: s }, title: 'سورة ' + surahName(s), tkey: 'free:' + kidId + ':' + s + ':' + today() }), true);
-    app.querySelectorAll('[data-prr]').forEach((b) => (b.onclick = () => { const pr = DB.programs.find((x) => x.id === b.dataset.prr), r = nextRev(pr); if (r) startRecite({ kidId, range: r.range, title: 'مراجعة: ' + rangeTitle(r.range), programId: pr.id, part: 'rev', revWraps: r.wraps, tkey: revKey(pr, r) }); }));
+    app.querySelectorAll('[data-prr]').forEach((b) => (b.onclick = () => { const pr = DB.programs.find((x) => x.id === b.dataset.prr), r = nextRev(pr); if (r) startRecite({ kidId, range: r.range, title: 'مراجعة: ' + rangeTitle(r.range), programId: pr.id, part: 'rev', revWraps: r.wraps, revSeqLast: r.seqLast, tkey: revKey(pr, r) }); }));
     app.querySelectorAll('[data-prd]').forEach((b) => (b.onclick = () => { const pr = DB.programs.find((x) => x.id === b.dataset.prd), pages = redoPages(pr); if (pages.length) startRecite({ kidId, range: { kind: 'plist', pages }, title: 'إعادة: ' + rangeTitle({ kind: 'plist', pages }), programId: pr.id, part: 'redo', tkey: 'redo:' + pr.id + ':' + pages.join('-') }); }));
     app.querySelectorAll('[data-sv]').forEach((b) => (b.onclick = () => result(DB.sessions.find((x) => x.id === b.dataset.sv), () => kidHome(kidId), true)));
     app.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => {
@@ -474,7 +483,7 @@
     if (o.tkey && !o.onlyPages) pages = pages.filter((p) => !ts.done[p.page]);
     if (!pages.length) return toast('لا توجد صفحات متبقية في هذا الورد');
     stopListen();
-    const session = { id: uid(), kidId: o.kidId, tkey: o.tkey || null, programId: o.programId || null, part: o.part || null, portionEnd: o.portionEnd, revWraps: o.revWraps || undefined, purpose: o.purpose || 'recite', target: o.target || null, noReview: o.purpose === 'read' || undefined, planId: o.planId || null, assignmentId: o.assignmentId || null, title: o.title, range: o.range, startedAt: Date.now(), pages: [], submitted: false };
+    const session = { id: uid(), kidId: o.kidId, tkey: o.tkey || null, programId: o.programId || null, part: o.part || null, portionEnd: o.portionEnd, revWraps: o.revWraps || undefined, revSeqLast: o.revSeqLast || undefined, purpose: o.purpose || 'recite', target: o.target || null, noReview: o.purpose === 'read' || undefined, planId: o.planId || null, assignmentId: o.assignmentId || null, title: o.title, range: o.range, startedAt: Date.now(), pages: [], submitted: false };
     DB.sessions.push(session); save();
     R = { session, sessionId: session.id, pages, pi: 0, mode: o.purpose === 'read' ? 'visible' : 'hidden', engine: engineOn() ? 'speech' : 'manual', listening: false, kidId: o.kidId, seg: 0, clipSeq: 0, resume: ts.part };
     if (Nat && DB.settings.pin) Nat.pin({ on: true }).catch(() => {});
@@ -949,8 +958,8 @@
     const pool = poolPages(pr); if (!pool.length) return null;
     const per = Math.max(1, Math.round(pr.rev.per));
     let k = pool.findIndex((pg) => pg >= (pr.rev.next || 0)); if (k < 0) k = 0;
-    const pages = pool.slice(k, k + per);
-    return { range: { kind: 'plist', pages }, wraps: k + per >= pool.length, pool: pool.length };
+    const seq = pool.slice(k, k + per), weak = weakDue(pr, seq);
+    return { range: { kind: 'plist', pages: seq.concat(weak).sort((a, b) => a - b) }, weak, seqLast: seq[seq.length - 1], wraps: k + per >= pool.length, pool: pool.length };
   }
   const isActiveDay = (pr) => (pr.days || [0, 1, 2, 3, 4, 5, 6]).includes(new Date().getDay());
   function redoPages(pr) {
@@ -963,7 +972,7 @@
     const pr = DB.programs.find((x) => x.id === sess.programId); if (!pr) return;
     if (sess.part === 'hifz') { const before = new Set(fullPages(hifzMem(pr))); setTimeout(() => { juzCheck(pr, before); save(); }, 0); pr.hifz.idx = sess.portionEnd + 1; pr.hifz.lastDate = today(); pr.hifz.done = (pr.hifz.done || 0) + 1; }
     else if (sess.part === 'rev') {
-      const last = Math.max(...sess.range.pages); pr.rev.lastDate = today();
+      const last = sess.revSeqLast || Math.max(...sess.range.pages); pr.rev.lastDate = today();
       if (sess.revWraps) { pr.rev.next = 0; pr.rev.cycle = (pr.rev.cycle || 1) + 1; pr.rev.per = Math.min(pr.rev.max, pr.rev.per * (1 + pr.rev.growth)); }
       else pr.rev.next = last + 1;
     } else if (sess.part === 'redo') {
@@ -993,7 +1002,7 @@
         if (!r) body += '<b>تبدأ المراجعة بعد أن تحفظ أول صفحة كاملة</b>';
         else if (!active) body += '<p class="sub">اليوم إجازة من المراجعة.</p>';
         else if (pr.rev.lastDate === today()) body += doneMark('أتممت مراجعة اليوم');
-        else { const cont = hasPartial(revKey(pr, r)); body += '<div class="row"><div class="grow"><h3>' + esc(rangeTitle(r.range)) + '</h3><div class="sub">' + esc(rangeSpan(r.range)) + '</div></div><button class="btn sm" data-prr="' + pr.id + '">' + ic('mic', ' style="width:18px;height:18px"') + (cont ? 'أكمل' : 'سمِّع') + '</button></div>' + (cont ? '<p class="sub" style="margin:6px 0 0">بدأت هذه المراجعة، وستكمل من حيث توقفت.</p>' : ''); }
+        else { const cont = hasPartial(revKey(pr, r)); body += '<div class="row"><div class="grow"><h3>' + esc(rangeTitle(r.range)) + '</h3><div class="sub">' + esc(rangeSpan(r.range)) + '</div>' + (r.weak.length ? '<div class="sub" style="color:#b0832c">ومعها ' + (r.weak.length === 1 ? 'صفحة تثبيت' : ar(r.weak.length) + ' صفحات تثبيت') + ' (' + r.weak.map(ar).join('، ') + ') أخطأت فيها من قبل</div>' : '') + '</div><button class="btn sm" data-prr="' + pr.id + '">' + ic('mic', ' style="width:18px;height:18px"') + (cont ? 'أكمل' : 'سمِّع') + '</button></div>' + (cont ? '<p class="sub" style="margin:6px 0 0">بدأت هذه المراجعة، وستكمل من حيث توقفت.</p>' : ''); }
       }
       return '<div class="card plan">' + body + '</div>';
     }
@@ -1008,7 +1017,7 @@
         '<div class="btns" style="margin-top:10px"><button class="btn sm line" data-prstop="' + pr.id + '">إيقاف الخطة</button></div></div>';
     }
     const r = nextRev(pr), pool = poolPages(pr).length;
-    return '<div class="card plan"><div class="row">' + avatar(kid, 'sm') + '<div class="grow"><h3>خطة مراجعة · ' + esc(kid ? kid.name : '') + '</h3><div class="sub">يراجع ' + ar(pool) + ' صفحة · ' + ar(daysW) + ' أيام أسبوعيًا' + (pr.rev.linkHifz ? ' · يضاف إليها ما يحفظه' : '') + '</div></div></div>' +
+    return '<div class="card plan"><div class="row">' + avatar(kid, 'sm') + '<div class="grow"><h3>خطة مراجعة · ' + esc(kid ? kid.name : '') + '</h3><div class="sub">يراجع ' + ar(pool) + ' صفحة · ' + ar(daysW) + ' أيام أسبوعيًا' + (pr.rev.linkHifz ? ' · يضاف إليها ما يحفظه' : '') + (pr.rev.smart === false ? '' : ' · ذكية') + '</div></div></div>' +
       '<div class="pline">' + ar(Math.round(pr.rev.per)) + ' صفحات يوميًا (الدورة ' + ar(pr.rev.cycle || 1) + ') · تزيد ' + ar(Math.round(pr.rev.growth * 100)) + '٪ بعد كل دورة حتى ' + ar(pr.rev.max) + ' صفحة' + (r ? ' · التالي: ' + esc(rangeTitle(r.range)) : '') + '</div>' +
       (redo.length ? '<div class="pline" style="color:var(--red)">مطلوب إعادة ' + ar(redo.length) + ' صفحة</div>' : '') +
       '<div class="btns" style="margin-top:10px"><button class="btn sm line" data-prstop="' + pr.id + '">إيقاف الخطة</button></div></div>';
@@ -1050,7 +1059,7 @@
       bind('wP', 'per', () => sh.querySelectorAll('#wG button').forEach((x) => x.classList.remove('on')));
       sum();
       $('wOk').onclick = () => {
-        DB.programs.forEach((x) => { if (x.type === 'hifz' && x.kidId === st.kid && !x.stopped) x.stopped = true; });
+        DB.programs.forEach((x) => { if (x.type === 'hifz' && x.kidId === st.kid && !x.stopped) { x.stopped = true; x.stoppedAt = Date.now(); } });
         DB.programs.push({ id: uid(), type: 'hifz', kidId: st.kid, createdAt: Date.now(), memPages: memPagesOf(st), days: [0, 1, 2, 3, 4, 5, 6].filter((d) => !daysOff(st.days).includes(d)),
           hifz: { dir: st.dir, idx: 0, per: st.perUsed, reqListen: st.rl, reqRead: st.rr } });
         save(); closeModal(); toast('تم اعتماد خطة الحفظ'); parent('hifz');
@@ -1068,6 +1077,7 @@
       '<div class="field"><label>يبدأ بكم صفحة يوميًا؟</label>' + segBtns('wR', [5, 10, 15, 20], st.rev, (v) => ar(v)) + '</div>' +
       '<div class="two"><div class="field"><label>زيادة بعد كل دورة</label>' + segBtns('wGr', [0, 0.1, 0.2, 0.3], st.growth, (v) => (v ? ar(v * 100) + '٪' : 'لا')) + '</div><div class="field"><label>حد أقصى يوميًا</label>' + segBtns('wM', [10, 20, 30, 40], st.max, (v) => ar(v)) + '</div></div>' +
       '<div class="field"><label>أيام المراجعة في الأسبوع</label>' + segBtns('wD', [5, 6, 7], st.days, (v) => ar(v) + ' أيام') + '</div>' +
+      '<div class="field"><label>المراجعة الذكية</label>' + segBtns('wS', ['1', '0'], '1', (v) => (v === '1' ? 'الصفحات الضعيفة ترجع أسرع' : 'بالترتيب فقط')) + '</div>' +
       '<div class="field"><label>ما يحفظه في خطة الحفظ</label>' + segBtns('wL', ['1', '0'], '1', (v) => (v === '1' ? 'يدخل المراجعة تلقائيًا' : 'لا يدخل')) + '</div>' +
       '<div class="note" id="wSum"></div><button class="btn block" id="wOk" style="margin-top:12px">اعتماد خطة المراجعة</button>', (sh) => {
       const sum = () => {
@@ -1079,14 +1089,15 @@
         $('wSum').innerHTML = n ? '<b>المقترح:</b> يراجع ' + ar(n) + ' صفحة<br>' + lines.join('<br>') + (st.link ? '<br>وكل صفحة يتمّ حفظها تدخل المراجعة تلقائيًا.' : '') : 'اختر الأجزاء التي يحفظها، أو اترك الربط بخطة الحفظ لتبدأ المراجعة مع أول صفحة يحفظها.';
       };
       const bind = wizardBase(sh, st, sum);
+      st.smart = true; sh.querySelectorAll('#wS button').forEach((b) => (b.onclick = () => { st.smart = b.dataset.v === '1'; sh.querySelectorAll('#wS button').forEach((x) => x.classList.toggle('on', x === b)); }));
       bind('wR', 'rev'); bind('wGr', 'growth'); bind('wM', 'max'); bind('wD', 'days');
       sh.querySelectorAll('#wL button').forEach((b) => (b.onclick = () => { st.link = b.dataset.v === '1'; sh.querySelectorAll('#wL button').forEach((x) => x.classList.toggle('on', x === b)); sum(); }));
       $('wK').onchange = () => { st.kid = $('wK').value; prefill(); sh.querySelectorAll('#wJ button').forEach((b) => b.classList.toggle('on', st.mem.has(+b.dataset.j))); sum(); };
       sum();
       $('wOk').onclick = () => {
-        DB.programs.forEach((x) => { if (x.type === 'rev' && x.kidId === st.kid && !x.stopped) x.stopped = true; });
+        DB.programs.forEach((x) => { if (x.type === 'rev' && x.kidId === st.kid && !x.stopped) { x.stopped = true; x.stoppedAt = Date.now(); } });
         DB.programs.push({ id: uid(), type: 'rev', kidId: st.kid, createdAt: Date.now(), memPages: memPagesOf(st), days: [0, 1, 2, 3, 4, 5, 6].filter((d) => !daysOff(st.days).includes(d)),
-          rev: { per: st.rev, growth: st.growth, max: st.max, next: 0, cycle: 1, linkHifz: st.link } });
+          rev: { per: st.rev, growth: st.growth, max: st.max, next: 0, cycle: 1, linkHifz: st.link, smart: st.smart } });
         save(); closeModal(); toast('تم اعتماد خطة المراجعة'); parent('hifz');
       };
     });
@@ -1097,6 +1108,7 @@
   function parent(t) {
     stopRecite(); BACK = home;
     if (t) tab = t;
+    if (isKidDev()) tab = 'set';
     const pend = pendingReviews();
     app.innerHTML =
       '<div class="hero" style="padding-bottom:42px"><div class="bar"><button class="ibtn" id="back">' + ic('back') + '</button><div class="grow"><h1>ولي الأمر</h1><p>تابع مراجعة أبنائك واعتمدها</p></div>' +
@@ -1105,7 +1117,7 @@
       '<div class="wrap">' + (tab === 'review' ? '<div id="nud">' + nudgesHTML(parentNudges()) + '</div>' : '') + '<div id="pb"></div></div>';
     $('back').onclick = home; $('bell').onclick = notes;
     if ($('nud')) bindNudges($('nud'), { addkid: () => kidSheet(null, () => parent('kids')), review: () => $('pb').scrollIntoView({ behavior: 'smooth' }), hifz: () => parent('hifz'), rev: revWizard, set: () => parent('set') }, () => parent('review'));
-    app.querySelectorAll('[data-t]').forEach((b) => { b.classList.toggle('on', b.dataset.t === tab); b.onclick = () => parent(b.dataset.t); });
+    app.querySelectorAll('[data-t]').forEach((b) => { b.classList.toggle('on', b.dataset.t === tab); b.onclick = () => parent(b.dataset.t); if (isKidDev() && b.dataset.t !== 'set') b.style.display = 'none'; });
     ({ review: tReview, plan: tPlan, hifz: tHifz, kids: tKids, set: tSet })[tab]($('pb'));
   }
   function notes() {
@@ -1125,8 +1137,9 @@
   function tReview(el) {
     const ss = DB.sessions.filter((s) => s.submitted).sort((a, b) => b.startedAt - a.startedAt);
     const pend = ss.filter(needsReview), done = ss.filter((s) => !needsReview(s)).slice(0, 20);
-    el.innerHTML = '<div class="h2">بانتظار اعتمادك</div>' + (pend.map(sessCard).join('') || '<div class="card empty">' + ic('check') + '<div>لا توجد مراجعات جديدة</div></div>') + (done.length ? '<div class="h2">تمت مراجعتها</div>' + done.map(sessCard).join('') : '');
+    el.innerHTML = (DB.kids.length ? '<div class="h2">تقرير الأسبوع</div><div class="btns">' + DB.kids.map((k) => '<button class="kchip" data-rep="' + k.id + '">' + avatar(k, 'sm') + esc(k.name) + '</button>').join('') + '</div>' : '') + '<div class="h2">بانتظار اعتمادك</div>' + (pend.map(sessCard).join('') || '<div class="card empty">' + ic('check') + '<div>لا توجد مراجعات جديدة</div></div>') + (done.length ? '<div class="h2">تمت مراجعتها</div>' + done.map(sessCard).join('') : '');
     el.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => review(b.dataset.s)));
+    el.querySelectorAll('[data-rep]').forEach((b) => (b.onclick = () => report(b.dataset.rep)));
   }
   function recalc(p) {
     const sm = { total: p.states.length, ok: 0, hint: 0, skip: 0, doubt: 0, manual: 0, parentErr: 0, wrong: 0, extra: 0 };
@@ -1160,8 +1173,8 @@
             : p.decision === 'redo' ? '<span class="chip r">مطلوب إعادتها</span><button class="btn sm line" data-d="">تراجع</button>'
               : '<button class="btn sm" data-d="approved">' + ic('check', ' style="width:18px;height:18px"') + 'اعتماد</button><button class="btn sm red" data-d="redo">' + ic('redo', ' style="width:18px;height:18px"') + 'يعيدها</button>') + '</div>';
         c.querySelector('details').ontoggle = (e) => { open = e.target.open; };
-        c.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { p.decision = b.dataset.d || undefined; if (p.decision === 'approved' && DB.settings.autoDel) deleteAudio(s, p); planProgress(s); save(); draw(); }));
-        c.querySelectorAll('.rv .w').forEach((w) => (w.onclick = () => wordSheet(p, +w.dataset.i, pg, () => { recalc(p); save(); open = true; draw(); })));
+        c.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { p.decision = b.dataset.d || undefined; p.decidedAt = Date.now(); if (p.decision === 'approved' && DB.settings.autoDel) deleteAudio(s, p); planProgress(s); save(); draw(); }));
+        c.querySelectorAll('.rv .w').forEach((w) => (w.onclick = () => wordSheet(p, +w.dataset.i, pg, () => { recalc(p); p.edited = true; p.decidedAt = Date.now(); save(); open = true; draw(); })));
         const del = c.querySelector('[data-del]'); if (del) del.onclick = () => { deleteAudio(s, p); save(); draw(); };
         if (p.tj && p.tj.notes) { const marks = new Set((DB.settings.tjSoft ? p.tj.notes : TJ.hard(p)).map((n) => n.w)); c.querySelectorAll('.rv .w').forEach((w) => { if (marks.has(+w.dataset.i)) w.classList.add('tj'); }); }
         c.querySelectorAll('audio').forEach((a) => {
@@ -1175,7 +1188,7 @@
     tjSid = s.id;
     TJ.clear(); TJ.on((sid, page) => { if (sid !== s.id) return; const p = s.pages.find((x) => x.page === page); const idx = s.pages.indexOf(p); const card = $('pl').children[idx]; const el = card && card.querySelector('[data-tj]'); if (el) el.innerHTML = tjBlock(p, all.find((x) => x.page === page), true); });
     s.pages.forEach((p) => { if (!p.tj && !p.tjBusy && hasAudio(p)) TJ.enqueue(s.id, p.page); });
-    $('apAll').onclick = () => { s.pages.forEach((p) => { if (!p.decision) { p.decision = 'approved'; if (DB.settings.autoDel) deleteAudio(s, p); } }); planProgress(s); save(); toast('تم اعتماد الصفحات'); review(id); };
+    $('apAll').onclick = () => { s.pages.forEach((p) => { if (!p.decision) { p.decision = 'approved'; p.decidedAt = Date.now(); if (DB.settings.autoDel) deleteAudio(s, p); } }); planProgress(s); save(); toast('تم اعتماد الصفحات'); review(id); };
     DB.notes.forEach((n) => { if (n.sessionId === id) n.read = true; }); save();
   }
   const ST_NAME = { 0: 'لم يقرأها', 1: 'صحيحة', 2: 'بتلميح', 3: 'متروكة', 4: 'تعثّر ثم صحّح', 5: 'كُشفت يدويًا', 6: 'خطأ حدده ولي الأمر', 7: 'قرأها خطأ' };
@@ -1208,7 +1221,7 @@
           '<div class="legend"><span>' + esc(kid ? kid.name : '') + '</span><span>' + esc(a.date) + '</span><span>' + 'غيبًا' + '</span><span>معتمد ' + ar(st.approved) + ' · بانتظارك ' + ar(st.pending) + ' · من ' + ar(st.total) + '</span></div></div>';
       }).join('') || '<div class="card empty">' + ic('list') + '<div>لا توجد أوراد بعد</div></div>');
     $('newA').onclick = newAsg;
-    el.querySelectorAll('[data-pdel]').forEach((b) => (b.onclick = () => { DB.plans.find((x) => x.id === b.dataset.pdel).stopped = true; save(); parent('plan'); }));
+    el.querySelectorAll('[data-pdel]').forEach((b) => (b.onclick = () => { Object.assign(DB.plans.find((x) => x.id === b.dataset.pdel), { stopped: true, stoppedAt: Date.now() }); save(); parent('plan'); }));
     el.querySelectorAll('[data-ar]').forEach((b) => (b.onclick = () => { DB.assignments.find((x) => x.id === b.dataset.ar).archived = true; save(); parent('plan'); }));
   }
   function tHifz(el) {
@@ -1221,8 +1234,8 @@
       (plans.map((x) => planCard(x, false)).join('') || '<div class="card empty">' + ic('book') + '<div>لا توجد خطط حفظ بعد. حدّد للابن من أين يبدأ وكم آية يحفظ كل يوم، وكم مرة يستمع ويقرأ قبل التسميع.</div></div>');
     $('newP').onclick = newPlan;
     $('newH').onclick = hifzWizard; $('newR').onclick = revWizard;
-    el.querySelectorAll('[data-pdel]').forEach((b) => (b.onclick = () => { DB.plans.find((x) => x.id === b.dataset.pdel).stopped = true; save(); parent('hifz'); }));
-    el.querySelectorAll('[data-prstop]').forEach((b) => (b.onclick = () => { DB.programs.find((x) => x.id === b.dataset.prstop).stopped = true; save(); parent('hifz'); }));
+    el.querySelectorAll('[data-pdel]').forEach((b) => (b.onclick = () => { Object.assign(DB.plans.find((x) => x.id === b.dataset.pdel), { stopped: true, stoppedAt: Date.now() }); save(); parent('hifz'); }));
+    el.querySelectorAll('[data-prstop]').forEach((b) => (b.onclick = () => { Object.assign(DB.programs.find((x) => x.id === b.dataset.prstop), { stopped: true, stoppedAt: Date.now() }); save(); parent('hifz'); }));
   }
   const reqFields = (lv, rv) => '<div class="field"><label>يستمع للمقطع قبل التسميع</label><div class="seg" id="rqL">' + [0, 1, 2, 3, 5].map((v) => '<button data-v="' + v + '"' + (v === lv ? ' class="on"' : '') + '>' + (v ? ar(v) + ' مرات' : 'لا') + '</button>').join('') + '</div></div>' +
     '<div class="field"><label>يقرؤه نظرًا بصوته قبل التسميع</label><div class="seg" id="rqR">' + [0, 1, 2, 3, 5].map((v) => '<button data-v="' + v + '"' + (v === rv ? ' class="on"' : '') + '>' + (v ? ar(v) + ' مرات' : 'لا') + '</button>').join('') + '</div></div>';
@@ -1255,9 +1268,13 @@
   function tKids(el) {
     el.innerHTML = '<div style="height:6px"></div>' + DB.kids.map((k) => {
       const ss = DB.sessions.filter((s) => s.kidId === k.id && s.submitted), n = ss.reduce((a, s) => a + s.pages.length, 0);
-      return '<div class="card row">' + avatar(k) + '<div class="grow"><h3>' + esc(k.name) + '</h3><div class="sub">' + ar(ss.length) + ' جلسة · ' + ar(n) + ' صفحة مُسمَّعة</div></div><button class="ibtn light" data-e="' + k.id + '" aria-label="تعديل">' + ic('gear') + '</button><button class="ibtn light" data-x="' + k.id + '" style="color:var(--red)" aria-label="حذف">' + ic('trash') + '</button></div>';
+      return '<div class="card"><div class="row">' + avatar(k) + '<div class="grow"><h3>' + esc(k.name) + '</h3><div class="sub">' + ar(ss.length) + ' جلسة · ' + ar(n) + ' صفحة مُسمَّعة</div></div><button class="btn sm soft" data-rep="' + k.id + '">التقرير</button><button class="ibtn light" data-e="' + k.id + '" aria-label="تعديل">' + ic('gear') + '</button><button class="ibtn light" data-x="' + k.id + '" style="color:var(--red)" aria-label="حذف">' + ic('trash') + '</button></div>' +
+        '<div class="row linkrow"><div class="grow sub">' + (k.linked ? '📱 على موبايله' + (k.lastRecv ? ' · آخر تسميع وصل ' + esc(whenText(k.lastRecv)) : ' · لم يصل منه تسميع بعد') : 'يسمّع على هذا الموبايل') + '</div><button class="btn sm' + (k.linked && !parentChanges(k).any ? ' line' : '') + '" data-lnk="' + k.id + '">' + ic('send', ' style="width:16px;height:16px"') + (k.linked ? 'ابعت الورد' : 'ربط موبايله') + '</button></div></div>';
     }).join('') + '<button class="addcard" id="addK">' + ic('plus') + 'إضافة ابن أو ابنة</button>';
     $('addK').onclick = () => kidSheet(null, () => parent('kids'));
+    el.querySelectorAll('[data-rep]').forEach((b) => (b.onclick = () => report(b.dataset.rep)));
+    el.querySelectorAll('[data-lnk]').forEach((b) => (b.onclick = () => { const k = kidById(b.dataset.lnk); if (k.linked) return sendToKid(k, false);
+      openModal('<h2>ربط موبايل ' + esc(k.name) + '</h2><p class="note">هيتبعت لـ' + esc(k.name) + ' على واتساب رسالة فيها رابط التطبيق وملف ورده. يفتح الملف بتطبيق «تسميع»، فيصله ورده على موبايله.<br><br>وبعد ما يسمّع، يبعت لك ملف تسميعه على واتساب، تفتحه بالتطبيق فتسمع تسجيله وتراجعه هنا. ولما تراجع أو تغيّر الورد، اضغط «ابعت الورد».</p><button class="btn block" id="go">' + ic('send') + 'ابعت الدعوة على واتساب</button>', () => { $('go').onclick = () => { closeModal(); sendToKid(k, true).then(() => parent('kids')); }; }); }));
     el.querySelectorAll('[data-e]').forEach((b) => (b.onclick = () => kidSheet(kidById(b.dataset.e), () => parent('kids'))));
     el.querySelectorAll('[data-x]').forEach((b) => (b.onclick = () => {
       const k = kidById(b.dataset.x);
@@ -1289,7 +1306,8 @@
       '<div class="card"><h3 style="font-size:16px">التسجيلات الصوتية</h3><div class="sub" id="stor">جارٍ الحساب…</div><div class="btns" style="margin-top:10px"><button class="btn sm line" id="dApp">حذف صوت الصفحات المعتمدة</button><button class="btn sm line" id="dOld">حذف الأقدم من ٣٠ يومًا</button><button class="btn sm red" id="dAll">حذف كل التسجيلات</button></div><div class="sub" style="margin-top:8px">الحذف يمسح الصوت فقط؛ نتائج التسميع والسجل يبقيان.</div></div>' +
       '<div class="card"><h3 style="font-size:16px">رمز ولي الأمر</h3><div class="sub" style="margin-bottom:10px">' + (DB.pin ? 'مفعّل: لا يدخل الطفل لوحة ولي الأمر' : 'غير مفعّل') + '</div>' +
       '<div class="btns"><input id="pinIn" inputmode="numeric" maxlength="4" placeholder="٤ أرقام" class="search" style="flex:1;margin:0"><button class="btn sm" id="pinSet">حفظ</button>' + (DB.pin ? '<button class="btn sm red" id="pinDel">إلغاء</button>' : '') + '</div></div>' +
-      '<p class="note">البيانات والتسجيلات محفوظة على هذا الجهاز. الإشعارات على موبايل ولي الأمر من جهاز الطفل تأتي في المرحلة التالية.</p>';
+      (isKidDev() ? '<div class="card"><h3 style="font-size:16px">موبايل ' + esc(kidById(DB.me).name) + '</h3><div class="sub">هذا الجهاز مربوط بولي الأمر: يصله الورد، ويرسل التسميع على واتساب.</div><button class="btn sm red" id="unl" style="margin-top:10px">إلغاء الربط</button></div>' : '') +
+      '<p class="note">البيانات والتسجيلات محفوظة على هذا الجهاز. لربط موبايل ابنك: «الأبناء» ← «ربط موبايله».</p>';
     [['rK', 'remKid'], ['rE', 'remEve'], ['rP', 'remPar']].forEach(([id, k]) => el.querySelectorAll('#' + id + ' button').forEach((b) => (b.onclick = () => { S[k] = b.dataset.v; save(); parent('set'); })));
     el.querySelectorAll('[data-sw]').forEach((b) => (b.onclick = async () => { const v = b.dataset.v === '1'; if (b.dataset.sw === 'remind' && v && !(await enableRemind())) return toast('اسمح للتطبيق بالإشعارات من إعدادات الجهاز'); if (b.dataset.sw === 'manual') S.engine = v ? 'manual' : 'auto'; else S[b.dataset.sw] = v; save(); parent('set'); }));
     const withAudio = () => DB.sessions.reduce((a, x) => a.concat(x.pages.filter(hasAudio).map((p) => [x, p])), []);
@@ -1308,7 +1326,326 @@
     showStor();
     $('tjb').onclick = async () => { $('tjt').textContent = 'جارٍ التحميل والتجربة…'; try { const r = await TJ.selfTest(); $('tjt').textContent = 'يعمل. استغرق ' + ar((r.ms / 1000).toFixed(1)) + ' ثانية (يشمل تحميل النموذج أول مرة).'; } catch (e) { $('tjt').textContent = 'لا يعمل: ' + String(e.message || e); } };
     $('pinSet').onclick = () => { const v = $('pinIn').value.replace(/[٠-٩]/g, (d) => AR.indexOf(d)).replace(/\D/g, ''); if (v.length !== 4) return toast('الرمز ٤ أرقام'); DB.pin = v; save(); toast('تم حفظ الرمز'); parent('set'); };
+    if ($('unl')) $('unl').onclick = unlinkKidDevice;
     if ($('pinDel')) $('pinDel').onclick = () => { DB.pin = ''; save(); parent('set'); };
+  }
+
+  /* ================= المشاركة ================= */
+  async function shareText(text) {
+    if (Nat && Nat.shareText) { try { await Nat.shareText({ text }); return; } catch (e) {} }
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { return; } }
+    window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+  }
+  async function shareImage(dataUrl, name, text) {
+    if (Nat && Nat.shareFile) { try { await Nat.shareFile({ b64: dataUrl.split(',')[1], name, text: text || '' }); return; } catch (e) {} }
+    const a = document.createElement('a'); a.href = dataUrl; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  /* ================= إحصاءات الصفحات ================= */
+  const pageObj = (pg) => buildPages({ kind: 'pages', from: pg })[0];
+  const ERR_ST = { 7: 'خطأ', 3: 'نسيان', 2: 'تلقين', 6: 'خطأ' };
+  // آخر نتيجة لكل صفحة سمّعها الطفل (للمراجعة الذكية وللتقرير)
+  function pageStats(kidId) {
+    const m = {};
+    DB.sessions.filter((s) => s.kidId === kidId && s.submitted && !s.noReview).forEach((s) => s.pages.forEach((p) => {
+      if (p.merged || p.partial) return;
+      const e = m[p.page] || (m[p.page] = { page: p.page, n: 0, at: 0, score: 0, errs: 0, redo: false });
+      e.n++;
+      if (p.at >= e.at) { e.at = p.at; e.score = p.summary.score; e.errs = p.states.filter((x) => ERR_ST[x]).length; e.redo = p.decision === 'redo' && !p.redoneAt; }
+    }));
+    return m;
+  }
+
+  /* ================= ١) تقرير ولي الأمر ================= */
+  function kidReport(kidId, days) {
+    const now = Date.now(), from = now - days * 864e5, prevFrom = from - days * 864e5;
+    const ss = DB.sessions.filter((s) => s.kidId === kidId && s.submitted && !s.noReview);
+    const cur = ss.filter((s) => s.startedAt >= from), prev = ss.filter((s) => s.startedAt >= prevFrom && s.startedAt < from);
+    const pagesIn = (list) => list.reduce((a, s) => a.concat(s.pages.filter((p) => !p.merged)), []);
+    const P = pagesIn(cur), PP = pagesIn(prev);
+    const acc = (ps) => { const f = ps.filter((p) => !p.partial); return f.length ? Math.round(f.reduce((a, p) => a + p.summary.score, 0) / f.length) : 0; };
+    const words = {}, tj = {}, byPage = {};
+    let errs = 0, startErrs = 0, hints = 0;
+    P.forEach((p) => {
+      const pg = pageObj(p.page); if (!pg) return;
+      const bp = byPage[p.page] || (byPage[p.page] = { page: p.page, scores: [], errs: 0 });
+      if (!p.partial) bp.scores.push(p.summary.score);
+      p.states.forEach((st, wi) => {
+        if (!ERR_ST[st]) return;
+        errs++; bp.errs++; if (st === 2) hints++;
+        if (wi === 0 || pg.ayahEnd[wi - 1]) startErrs++;
+        const k = p.page + ':' + wi, w = words[k] || (words[k] = { page: p.page, wi, word: pg.words[wi], sa: pg.wordAyah[wi], n: 0, kinds: {}, heard: [] });
+        w.n++; w.kinds[ERR_ST[st]] = (w.kinds[ERR_ST[st]] || 0) + 1;
+        const h = p.heard && p.heard[wi]; if (h && !w.heard.includes(h)) w.heard.push(h);
+      });
+      ((p.tj && p.tj.notes) || []).forEach((n) => { if (n.soft) return; const name = (n.msg || '').split(':')[0].trim() || n.rule; tj[name] = (tj[name] || 0) + 1; });
+    });
+    const dayset = new Set(cur.map((s) => new Date(s.startedAt).toDateString()));
+    const weak = Object.values(byPage).map((b) => ({ page: b.page, score: b.scores.length ? Math.round(b.scores.reduce((a, x) => a + x, 0) / b.scores.length) : 0, errs: b.errs })).filter((b) => b.score < 90 || b.errs >= 3).sort((a, b) => a.score - b.score || b.errs - a.errs).slice(0, 6);
+    const top = Object.values(words).sort((a, b) => b.n - a.n || a.page - b.page).slice(0, 10);
+    const tjTop = Object.entries(tj).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const done = P.filter((p) => !p.partial).length, a1 = acc(P), a0 = acc(PP);
+    const tips = [];
+    if (dayset.size < Math.min(days, 7) * 0.6 && days === 7) tips.push('سمّع ' + ar(dayset.size) + ' أيام من ٧. الانتظام كل يوم ولو بقليل أنفع من كثير متقطع.');
+    if (errs >= 5 && startErrs / errs >= 0.4) tips.push('أغلب أخطائه في أول الآيات. درّبه على ربط آخر الآية بأول التي بعدها: يقرأ آخر كلمتين ثم يكمل.');
+    if (top.length && top[0].n >= 2) tips.push('بعض المواضع تكررت أخطاؤها؛ تكرارها ٥ مرات نظرًا قبل التسميع يثبّتها.');
+    if (hints >= 5) tips.push('استعان بالتلميح ' + ar(hints) + ' مرة. اطلب منه سماع هذه الصفحات من القارئ قبل تسميعها.');
+    if (a0 && a1 && a1 < a0 - 4) tips.push('الدقة نزلت عن الفترة السابقة (' + ar(a0) + '٪ ← ' + ar(a1) + '٪). ربما الورد زاد عليه؛ خفّفه قليلًا حتى يثبت.');
+    if (tjTop.length) tips.push('أكثر ملاحظات التجويد: ' + tjTop[0][0] + '. استمع معه لتلاوة الحصري المعلّم في هذه المواضع.');
+    if (!tips.length && done) tips.push('أداء ثابت، ما شاء الله. شجّعه وزد الورد تدريجيًا.');
+    return { cur, done, days: dayset.size, a1, a0, errs, top, weak, tjTop, tips, pagesPrev: PP.filter((p) => !p.partial).length };
+  }
+  function report(kidId, days) {
+    days = days || 7;
+    const kid = kidById(kidId); if (!kid) return parent('review');
+    const back = BACK; BACK = () => parent('review');
+    const r = kidReport(kidId, days);
+    const delta = r.a0 && r.a1 ? (r.a1 >= r.a0 ? '<span style="color:#17835f">▲ ' + ar(r.a1 - r.a0) + '</span>' : '<span style="color:var(--red)">▼ ' + ar(r.a0 - r.a1) + '</span>') : '';
+    app.innerHTML = '<div class="hero"><div class="bar"><button class="ibtn" id="back">' + ic('back') + '</button><div class="grow"><p style="margin:0">تقرير</p><h1>' + esc(kid.name) + '</h1></div>' + avatar(kid, 'lg') + '</div>' +
+      '<div class="seg" style="margin-top:14px;background:rgba(255,255,255,.12)" id="rd"><button data-d="7"' + (days === 7 ? ' class="on"' : '') + '>آخر أسبوع</button><button data-d="30"' + (days === 30 ? ' class="on"' : '') + '>آخر شهر</button></div>' +
+      '<div class="stats"><div class="stat"><b>' + ar(r.done) + '</b><span>صفحة سمّعها</span></div><div class="stat"><b>' + ar(r.days) + '</b><span>' + (days === 7 ? 'أيام من ٧' : 'يومًا') + '</span></div><div class="stat"><b>' + (r.a1 ? ar(r.a1) + '٪' : '—') + '</b><span>الدقة ' + delta + '</span></div></div></div>' +
+      '<div class="wrap">' + (r.cur.length ? '' : '<div class="card empty">' + ic('list') + '<div>لا يوجد تسميع في هذه الفترة.</div></div>') +
+      (r.tips.length ? '<div class="h2">نصائح لولي الأمر</div><div class="card">' + r.tips.map((t) => '<div class="tip">' + esc(t) + '</div>').join('') + '</div>' : '') +
+      (r.top.length ? '<div class="h2">مواضع تتكرر فيها الأخطاء</div><div class="card" style="padding:6px 14px">' + r.top.map((w) =>
+        '<div class="erow"><div class="grow"><span class="qw">' + esc(w.word) + '</span><div class="sub">' + esc(surahName(w.sa[0])) + ' · آية ' + ar(w.sa[1]) + ' · ص ' + ar(w.page) + (w.heard.length ? ' · قال: «' + esc(w.heard.slice(0, 2).join('، ')) + '»' : '') + '</div></div><div class="btns" style="justify-content:flex-end">' + Object.entries(w.kinds).map(([k, n]) => '<span class="chip ' + (k === 'تلقين' ? 'y' : 'r') + '">' + k + (n > 1 ? ' ×' + ar(n) : '') + '</span>').join('') + '</div></div>').join('') + '</div>' : '') +
+      (r.weak.length ? '<div class="h2">الصفحات الأضعف</div><div class="card" style="padding:6px 14px">' + r.weak.map((w) => { const pg = pageObj(w.page); return '<div class="erow"><div class="grow"><b>الصفحة ' + ar(w.page) + '</b><div class="sub">' + esc(segsText(pg.segs, true)) + ' · ' + ar(w.errs) + ' خطأ</div></div><div class="ps" style="color:' + (w.score < 80 ? 'var(--red)' : '#b0832c') + '">' + ar(w.score) + '٪</div></div>'; }).join('') +
+        '<button class="btn block" id="fix" style="margin:10px 0 8px">' + ic('plus') + 'ورد تثبيت لهذه الصفحات اليوم</button></div>' : '') +
+      (r.tjTop.length ? '<div class="h2">ملاحظات التجويد الأكثر تكرارًا</div><div class="card">' + r.tjTop.map(([k, n]) => '<div class="tjrow"><span>' + esc(k) + '</span><div class="mini" style="flex:1"><i class="pend" style="width:' + Math.round((n / r.tjTop[0][1]) * 100) + '%"></i></div><b>' + ar(n) + '</b></div>').join('') + '</div>' : '') +
+      (r.cur.length ? '<button class="btn soft block" id="shr" style="margin-top:14px">' + ic('send') + 'مشاركة التقرير على واتساب</button>' : '') + '</div>';
+    $('back').onclick = () => { BACK = back; parent('review'); };
+    app.querySelectorAll('#rd button').forEach((b) => (b.onclick = () => report(kidId, +b.dataset.d)));
+    if ($('fix')) $('fix').onclick = () => {
+      const pages = r.weak.map((w) => w.page).sort((a, b) => a - b), range = { kind: 'plist', pages };
+      DB.assignments.push({ id: uid(), kidId, range, title: 'تثبيت: ' + rangeTitle(range), span: rangeSpan(range), date: today(), mode: 'hidden', reqRead: 1, reqListen: 1, createdAt: Date.now() });
+      save(); toast('أُضيف ورد التثبيت لـ' + kid.name);
+    };
+    if ($('shr')) $('shr').onclick = () => shareText('📖 تقرير تسميع ' + kid.name + ' (' + (days === 7 ? 'آخر أسبوع' : 'آخر شهر') + ')\n' +
+      '• سمّع ' + ar(r.done) + ' صفحة في ' + ar(r.days) + ' أيام\n• الدقة ' + ar(r.a1) + '٪' + (r.a0 ? ' (قبلها ' + ar(r.a0) + '٪)' : '') + '\n' +
+      (r.top.length ? '• مواضع يراجعها: ' + r.top.slice(0, 4).map((w) => w.word + ' (' + surahName(w.sa[0]) + ' ' + ar(w.sa[1]) + ')').join('، ') + '\n' : '') +
+      (r.tjTop.length ? '• تجويد: ' + r.tjTop.slice(0, 2).map((x) => x[0]).join('، ') + '\n' : '') + '\n— تطبيق تسميع');
+    window.scrollTo(0, 0);
+  }
+
+  /* ================= ٢) النجوم والأوسمة والشهادات ================= */
+  const JUZ_ORD = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر', 'الثالث عشر', 'الرابع عشر', 'الخامس عشر', 'السادس عشر', 'السابع عشر', 'الثامن عشر', 'التاسع عشر', 'العشرون', 'الحادي والعشرون', 'الثاني والعشرون', 'الثالث والعشرون', 'الرابع والعشرون', 'الخامس والعشرون', 'السادس والعشرون', 'السابع والعشرون', 'الثامن والعشرون', 'التاسع والعشرون', 'الثلاثون'];
+  const juzName = (j) => 'الجزء ' + JUZ_ORD[j - 1] + (j === 30 ? ' (جزء عمّ)' : j === 29 ? ' (جزء تبارك)' : j === 28 ? ' (جزء قد سمع)' : '');
+  const starsOf = (p) => (p.partial || p.merged ? 0 : (p.summary.score >= 95 ? 3 : p.summary.score >= 85 ? 2 : 1) + (p.decision === 'approved' ? 1 : 0));
+  function memSet(kidId) {
+    const s = new Set();
+    DB.programs.filter((x) => x.kidId === kidId && !x.stopped).forEach((pr) => (pr.type === 'hifz' ? fullPages(hifzMem(pr)) : poolPages(pr)).forEach((p) => s.add(p)));
+    return s;
+  }
+  const juzDone = (kidId) => { const m = memSet(kidId); return Array.from({ length: 30 }, (_, i) => i + 1).filter((j) => juzPages(j).every((p) => m.has(p))); };
+  function maxStreak(kidId) {
+    const days = [...new Set(DB.sessions.filter((s) => s.kidId === kidId && s.submitted).map((s) => Math.floor((s.startedAt - new Date(s.startedAt).getTimezoneOffset() * 6e4) / 864e5)))].sort((a, b) => a - b);
+    let best = 0, run = 0; days.forEach((d, i) => { run = i && d === days[i - 1] + 1 ? run + 1 : 1; best = Math.max(best, run); });
+    return best;
+  }
+  function kidCtx(kidId) {
+    const ss = DB.sessions.filter((s) => s.kidId === kidId && s.submitted && !s.noReview);
+    const ps = ss.reduce((a, s) => a.concat(s.pages.filter((p) => !p.partial && !p.merged)), []);
+    return { sessions: ss.length, pages: ps.length, perfect: ps.filter((p) => p.summary.score === 100 && !p.summary.hint).length, stars: ps.reduce((a, p) => a + starsOf(p), 0),
+      streak: maxStreak(kidId), juz: juzDone(kidId), cycles: DB.programs.filter((x) => x.kidId === kidId && x.type === 'rev').reduce((a, x) => a + ((x.rev.cycle || 1) - 1), 0), approved: ps.filter((p) => p.decision === 'approved').length };
+  }
+  const BADGES = [
+    ['first', '🌱', 'أول تسميع', 'سمّعت لأول مرة', (c) => c.sessions >= 1, (c) => [c.sessions, 1]],
+    ['s3', '🔥', 'مواظب', '٣ أيام متتالية', (c) => c.streak >= 3, (c) => [c.streak, 3]],
+    ['s7', '🏅', 'أسبوع كامل', '٧ أيام متتالية', (c) => c.streak >= 7, (c) => [c.streak, 7]],
+    ['s30', '👑', 'شهر بلا انقطاع', '٣٠ يومًا متتالية', (c) => c.streak >= 30, (c) => [c.streak, 30]],
+    ['p10', '📖', '١٠ صفحات', 'سمّعت ١٠ صفحات', (c) => c.pages >= 10, (c) => [c.pages, 10]],
+    ['p50', '📚', '٥٠ صفحة', 'سمّعت ٥٠ صفحة', (c) => c.pages >= 50, (c) => [c.pages, 50]],
+    ['p100', '🌟', '١٠٠ صفحة', 'سمّعت ١٠٠ صفحة', (c) => c.pages >= 100, (c) => [c.pages, 100]],
+    ['p604', '🕋', 'ختمة تسميع', 'سمّعت ٦٠٤ صفحات', (c) => c.pages >= 604, (c) => [c.pages, 604]],
+    ['perf1', '💎', 'صفحة متقنة', 'صفحة بلا أي خطأ', (c) => c.perfect >= 1, (c) => [c.perfect, 1]],
+    ['perf10', '💠', 'متقن', '١٠ صفحات بلا خطأ', (c) => c.perfect >= 10, (c) => [c.perfect, 10]],
+    ['juz1', '🎓', 'حافظ جزء', 'أتممت حفظ جزء كامل', (c) => c.juz.length >= 1, (c) => [c.juz.length, 1]],
+    ['juz5', '🏆', 'خمسة أجزاء', 'تحفظ ٥ أجزاء', (c) => c.juz.length >= 5, (c) => [c.juz.length, 5]],
+    ['khatm', '🌙', 'حافظ القرآن', 'تحفظ القرآن كاملًا', (c) => c.juz.length >= 30, (c) => [c.juz.length, 30]],
+    ['cyc', '🔄', 'مراجع', 'أتممت دورة مراجعة', (c) => c.cycles >= 1, (c) => [c.cycles, 1]],
+    ['st100', '⭐', '١٠٠ نجمة', 'جمعت ١٠٠ نجمة', (c) => c.stars >= 100, (c) => [c.stars, 100]],
+    ['st500', '✨', '٥٠٠ نجمة', 'جمعت ٥٠٠ نجمة', (c) => c.stars >= 500, (c) => [c.stars, 500]],
+  ];
+  function badgesHTML(kidId, c) {
+    const got = BADGES.filter((b) => b[4](c)), next = BADGES.filter((b) => !b[4](c)).slice(0, 3);
+    return '<div class="card"><div class="row"><div class="grow"><b style="font-size:17px">⭐ ' + ar(c.stars) + ' نجمة</b><div class="sub">٣ نجوم لكل صفحة متقنة، ونجمة إضافية عند اعتماد ولي أمرك</div></div><button class="btn sm soft" id="allB">كل الأوسمة</button></div>' +
+      '<div class="badges">' + got.slice(-6).reverse().map((b) => '<div class="bd"><i>' + b[1] + '</i><span>' + b[2] + '</span></div>').join('') + next.map((b) => { const [v, t] = b[5](c); return '<div class="bd off"><i>' + b[1] + '</i><span>' + b[2] + '</span><div class="mini"><i class="ok" style="width:' + Math.min(100, (v / t) * 100) + '%"></i></div></div>'; }).join('') + '</div>' +
+      (c.juz.length ? '<div class="h3" style="margin-top:12px">شهاداتي</div><div class="btns">' + c.juz.map((j) => '<button class="btn sm gold" data-cert="' + j + '">🎓 ' + esc(juzName(j).replace(/ \(.+\)/, '')) + '</button>').join('') + '</div>' : '') + '</div>';
+  }
+  function allBadges(c) {
+    openModal('<h2>أوسمتي</h2><div class="badges grid">' + BADGES.map((b) => { const ok = b[4](c), [v, t] = b[5](c); return '<div class="bd' + (ok ? '' : ' off') + '"><i>' + b[1] + '</i><span>' + b[2] + '</span><small>' + b[3] + '</small>' + (ok ? '' : '<div class="mini"><i class="ok" style="width:' + Math.min(100, (v / t) * 100) + '%"></i></div><small>' + ar(Math.min(v, t)) + ' / ' + ar(t) + '</small>') + '</div>'; }).join('') + '</div>');
+  }
+  // وسام جديد؟ احتفال مرة واحدة
+  function celebrate(kid, c) {
+    DB.seenBadges = DB.seenBadges || {};
+    const seen = DB.seenBadges[kid.id] || [], got = BADGES.filter((b) => b[4](c)), fresh = got.filter((b) => !seen.includes(b[0]));
+    const seenJ = (DB.seenJuz = DB.seenJuz || {})[kid.id] || [], newJ = c.juz.filter((j) => !seenJ.includes(j));
+    DB.seenBadges[kid.id] = got.map((b) => b[0]); DB.seenJuz[kid.id] = c.juz.slice();
+    if (!seen.length && !DB.seenInit) { DB.seenInit = 1; save(); return; } // أول تشغيل بعد التحديث: لا نحتفل بالقديم
+    if (!fresh.length && !newJ.length) return; save();
+    setTimeout(() => openModal('<div class="party">' + '<i></i>'.repeat(18) + '</div><div style="text-align:center"><div style="font-size:64px">' + (newJ.length ? '🎓' : fresh[0][1]) + '</div><h2>' + (newJ.length ? 'ما شاء الله! أتممت ' + esc(juzName(newJ[0])) : 'وسام جديد: ' + fresh[0][2]) + '</h2><p class="sub">' + (newJ.length ? 'شهادتك جاهزة، شاركها مع أهلك.' : fresh.map((b) => b[2] + ' · ' + b[3]).join('<br>')) + '</p>' +
+      (newJ.length ? '<button class="btn gold block" id="cNow">عرض الشهادة</button>' : '<button class="btn block" id="cOk">الحمد لله</button>') + '</div>', () => {
+      if ($('cOk')) $('cOk').onclick = closeModal;
+      if ($('cNow')) $('cNow').onclick = () => { closeModal(); certificate(kid, newJ[0]); };
+    }), 350);
+  }
+  async function certificate(kid, j) {
+    DB.certs = DB.certs || {}; const ck = kid.id + ':' + j; if (!DB.certs[ck]) { DB.certs[ck] = Date.now(); save(); }
+    try { await document.fonts.load('700 40px Tajawal'); await document.fonts.load('40px QF-hafs'); } catch (e) {}
+    const W = 1600, H = 1130, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d'); g.direction = 'rtl'; g.textAlign = 'center';
+    const bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, '#fdf9ef'); bg.addColorStop(1, '#f6ecd4'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#b0832c'; g.lineWidth = 10; g.strokeRect(40, 40, W - 80, H - 80); g.lineWidth = 3; g.strokeRect(62, 62, W - 124, H - 124);
+    g.strokeStyle = '#17835f'; g.lineWidth = 2; g.strokeRect(78, 78, W - 156, H - 156);
+    const star = (x, y, r) => { g.save(); g.translate(x, y); g.fillStyle = '#17835f'; for (let k = 0; k < 2; k++) { g.rotate(Math.PI / 4); g.fillRect(-r, -r, 2 * r, 2 * r); } g.fillStyle = '#fdf9ef'; g.beginPath(); g.arc(0, 0, r * 0.45, 0, 7); g.fill(); g.restore(); };
+    [[110, 110], [W - 110, 110], [110, H - 110], [W - 110, H - 110]].forEach(([x, y]) => star(x, y, 26));
+    const ay = Q[53][16][1].replace(/\xa0[٠-٩]+$/, '');
+    g.fillStyle = '#0f5a40'; g.font = '46px QF-hafs'; g.fillText(ay, W / 2, 200);
+    g.fillStyle = '#b0832c'; g.font = '700 88px Tajawal'; g.fillText('شهادة إتمام حفظ', W / 2, 340);
+    g.fillStyle = '#3d3a33'; g.font = '40px Tajawal'; g.fillText('يسرّنا أن نشهد بأنّ', W / 2, 440);
+    g.fillStyle = '#17835f'; g.font = '700 100px Tajawal'; g.fillText(kid.name, W / 2, 570);
+    g.fillStyle = '#3d3a33'; g.font = '44px Tajawal'; g.fillText('أتمّ بفضل الله حفظ', W / 2, 670);
+    g.fillStyle = '#0f5a40'; g.font = '700 64px Tajawal'; g.fillText(j === 0 ? 'القرآن الكريم كاملًا' : juzName(j), W / 2, 770);
+    g.fillStyle = '#6b665a'; g.font = '34px Tajawal'; g.fillText('سائلين الله أن يجعله من أهل القرآن الذين هم أهل الله وخاصته', W / 2, 860);
+    const dt = new Date(DB.certs[ck]);
+    let hj = ''; try { hj = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' }).format(dt); } catch (e) {}
+    g.font = '32px Tajawal'; g.fillStyle = '#3d3a33';
+    g.fillText((hj ? hj + '  ·  ' : '') + dt.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' }), W / 2, 960);
+    g.fillStyle = '#b0832c'; g.font = '700 30px Tajawal'; g.fillText('تطبيق تسميع', W / 2, 1020);
+    const url = cv.toDataURL('image/png');
+    openModal('<h2>شهادة ' + esc(kid.name) + '</h2><img src="' + url + '" style="width:100%;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.12)"><button class="btn gold block" id="cShare" style="margin-top:12px">' + ic('send') + 'مشاركة أو حفظ</button>', () => {
+      $('cShare').onclick = () => shareImage(url, 'Tasmee-certificate-juz' + j + '.png', 'شهادة إتمام حفظ ' + juzName(j) + ' — ' + kid.name);
+    });
+  }
+
+  /* ================= ٣) المراجعة الذكية ================= */
+  // الصفحة التي أخطأ فيها كثيرًا تعود قبل دورها: بعد يومين إن كانت ضعيفة، وبعد ٤ إن كانت متوسطة
+  function weakDue(pr, exclude) {
+    if (pr.rev.smart === false) return [];
+    const st = pageStats(pr.kidId), pool = new Set(poolPages(pr)), now = Date.now();
+    const due = Object.values(st).filter((e) => pool.has(e.page) && !exclude.includes(e.page) && (e.redo || e.score < 90 || e.errs >= 4))
+      .filter((e) => now - e.at >= (e.score < 80 || e.redo ? 2 : 4) * 864e5 - 36e5)
+      .sort((a, b) => a.score - b.score || a.at - b.at);
+    const n = Math.max(1, Math.min(3, Math.round(pr.rev.per * 0.2)));
+    return due.slice(0, n).map((e) => e.page);
+  }
+
+  /* ================= ٤) ربط موبايل ولي الأمر بموبايل الابن (عبر واتساب) ================= */
+  const APK = 'https://github.com/mr-gaberauc/Qirat-Ashr/releases/download/tasmee-app/Tasmee.apk';
+  const isKidDev = () => DB.role === 'kid' && DB.me && kidById(DB.me);
+  const base = (p) => String(p || '').split('/').pop();
+  const ymd = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
+  const strip = (o) => JSON.parse(JSON.stringify(o));
+  function fam() { if (!DB.fam) { DB.fam = uid(); save(); } return DB.fam; }
+  function dev() { if (!DB.dev) { DB.dev = uid(); save(); } return DB.dev; }
+  // ما غيّره ولي الأمر بعد آخر إرسال
+  function parentChanges(k) {
+    const t = k.lastSent || 0;
+    const objs = DB.assignments.filter((a) => a.kidId === k.id).concat(DB.plans.filter((x) => x.kidId === k.id), DB.programs.filter((x) => x.kidId === k.id));
+    const cfg = objs.filter((o) => (o.createdAt || 0) > t || (o.stoppedAt || 0) > t || (o.updatedAt || 0) > t).length;
+    const dec = DB.sessions.filter((s) => s.kidId === k.id).reduce((a, s) => a + s.pages.filter((p) => (p.decidedAt || 0) > t).length, 0);
+    return { cfg, dec, any: cfg + dec > 0 };
+  }
+  const unsentSessions = (kidId) => DB.sessions.filter((s) => s.kidId === kidId && s.submitted && (s.sentAt || 0) < (s.endedAt || s.startedAt));
+
+  // ولي الأمر ← الابن: الورد والخطط وقرارات المراجعة (ويُستخدم أيضًا كدعوة الربط)
+  function buildP2K(k) {
+    const progStrip = (o) => { const c = strip(o); delete c.prog; return c; };
+    return {
+      app: 'tasmee', v: 1, type: 'p2k', fam: fam(), from: dev(), at: Date.now(), parentPin: DB.pin || '',
+      kid: { id: k.id, name: k.name, color: k.color },
+      assignments: DB.assignments.filter((a) => a.kidId === k.id).map(progStrip),
+      plans: DB.plans.filter((x) => x.kidId === k.id).map(progStrip),
+      programs: DB.programs.filter((x) => x.kidId === k.id).map(strip),
+      decisions: DB.sessions.filter((s) => s.kidId === k.id).reduce((a, s) => a.concat(s.pages.filter((p) => p.decision && p.decision !== 'merged').map((p) => ({ sid: s.id, page: p.page, at: p.at, decision: p.decision, decidedAt: p.decidedAt || 0, states: p.edited ? p.states : undefined, summary: p.edited ? p.summary : undefined }))), []),
+      settings: (({ record, tajweed, tjSoft, engine, pin, showHeard, autoDel }) => ({ record, tajweed, tjSoft, engine, pin, showHeard, autoDel }))(DB.settings),
+    };
+  }
+  // الابن ← ولي الأمر: التسميعات الجديدة وتسجيلاتها، وتقدّمه في الخطط
+  function buildK2P(k) {
+    const ss = unsentSessions(k.id);
+    const clips = [];
+    const sessions = ss.map((s) => { const c = strip(s); c.pages.forEach((p) => (p.clips || []).forEach((cl) => { if (cl.path) { clips.push(cl.path); cl.file = base(cl.path); delete cl.path; } else delete cl.key; })); return c; });
+    return {
+      json: { app: 'tasmee', v: 1, type: 'k2p', fam: DB.fam, from: dev(), at: Date.now(), kid: { id: k.id, name: k.name, color: k.color }, sessions,
+        programs: DB.programs.filter((x) => x.kidId === k.id).map((x) => ({ id: x.id, hifz: x.hifz ? strip(x.hifz) : undefined, rev: x.rev ? (({ next, cycle, per, lastDate }) => ({ next, cycle, per, lastDate }))(x.rev) : undefined })),
+        asgProg: DB.assignments.filter((a) => a.kidId === k.id && a.prog).map((a) => ({ id: a.id, prog: a.prog })),
+        planProg: DB.plans.filter((x) => x.kidId === k.id && x.prog).map((x) => ({ id: x.id, prog: x.prog })) },
+      clips, ss,
+    };
+  }
+  async function sendPack(json, clips, name, text) {
+    if (!Nat || !Nat.sharePack) { toast('الإرسال يعمل من تطبيق أندرويد'); return false; }
+    try { await Nat.sharePack({ json: JSON.stringify(json), clips, name, text }); return true; } catch (e) { toast('تعذّر الإرسال: ' + (e.message || e)); return false; }
+  }
+  async function sendToKid(k, invite) {
+    const ok = await sendPack(buildP2K(k), [], 'تسميع_' + k.name.replace(/\s+/g, '_') + '_' + ymd() + '.zip', invite
+      ? 'السلام عليكم يا ' + k.name + ' 🌿\nده وردك على تطبيق «تسميع».\n١) نزّل التطبيق من هنا:\n' + APK + '\n٢) افتح الملف المرفق واختار «تسميع»، فيبقى الموبايل ده موبايلك ويوصلك وردك.\nوبعد ما تسمّع، اضغط «ابعت لولي أمرك» عشان أراجع تسميعك.'
+      : 'تحديث ورد ' + k.name + ' 🌿 افتح الملف ده بتطبيق «تسميع».');
+    if (ok) { k.linked = true; k.lastSent = Date.now(); save(); }
+  }
+  async function sendToParent() {
+    const k = kidById(DB.me); if (!k) return;
+    const { json, clips, ss } = buildK2P(k);
+    const n = ss.reduce((a, s) => a + s.pages.filter((p) => !p.merged).length, 0);
+    const ok = await sendPack(json, clips, 'تسميع_' + k.name.replace(/\s+/g, '_') + '_' + ymd() + '.zip', '📖 ' + k.name + (n ? ' سمّع ' + ar(n) + ' صفحة' : ' أرسل تقدّمه') + '. افتح الملف بتطبيق «تسميع» لتسمعه وتراجعه.');
+    if (ok) { const t = Date.now(); ss.forEach((s) => (s.sentAt = t)); DB.lastSentParent = t; save(); }
+  }
+
+  function importPack(d, dir) {
+    if (!d || d.app !== 'tasmee') return toast('هذا الملف ليس من تطبيق تسميع');
+    if (d.type === 'p2k') return importP2K(d);
+    if (d.type === 'k2p') return importK2P(d, dir);
+  }
+  function importP2K(d) {
+    const apply = () => {
+      DB.role = 'kid'; DB.me = d.kid.id; DB.fam = d.fam;
+      let k = kidById(d.kid.id); if (!k) { k = { id: d.kid.id }; DB.kids = [k]; } Object.assign(k, d.kid);
+      DB.kids = DB.kids.filter((x) => x.id === k.id);
+      const keepProg = (list, inc) => inc.map((o) => { const old = list.find((x) => x.id === o.id); if (old && old.prog) o.prog = old.prog; return o; });
+      DB.assignments = keepProg(DB.assignments, d.assignments);
+      DB.plans = keepProg(DB.plans, d.plans);
+      DB.programs = d.programs.map((o) => { const old = DB.programs.find((x) => x.id === o.id); if (old) { if (old.hifz && o.hifz) o.hifz = Object.assign({}, o.hifz, { idx: Math.max(old.hifz.idx || 0, o.hifz.idx || 0), lastDate: old.hifz.lastDate, done: old.hifz.done, prog: old.hifz.prog }); if (old.rev && o.rev) Object.assign(o.rev, { next: old.rev.next, cycle: old.rev.cycle, per: old.rev.per, lastDate: old.rev.lastDate }); } return o; });
+      let nd = 0;
+      d.decisions.forEach((x) => { const s = DB.sessions.find((y) => y.id === x.sid); if (!s) return; const p = s.pages.find((y) => y.page === x.page && y.at === x.at) || s.pages.find((y) => y.page === x.page && !y.merged); if (!p || p.decision === x.decision) return;
+        p.decision = x.decision; p.decidedAt = x.decidedAt; nd++; if (x.states) { p.states = x.states; p.summary = x.summary; p.edited = true; } if (x.decision === 'approved' && d.settings.autoDel) deleteAudio(s, p); });
+      Object.assign(DB.settings, d.settings); DB.pin = d.parentPin || DB.pin;
+      DB.lastRecvParent = Date.now();
+      save(); toast(nd ? 'وصلت مراجعة ولي أمرك لـ' + ar(nd) + ' صفحة' : 'وصل وردك من ولي أمرك'); kidHome(k.id);
+    };
+    if (DB.role === 'kid' && DB.me === d.kid.id) return apply();
+    if (DB.role !== 'kid' && DB.kids.some((k) => k.id === d.kid.id)) return toast('هذا ملف الورد الذي أرسلته لـ' + d.kid.name + '؛ يُفتح على موبايله هو');
+    openModal('<h2>هذا موبايل ' + esc(d.kid.name) + '؟</h2><p class="note">سيصبح هذا الجهاز خاصًا بـ' + esc(d.kid.name) + ': يصله ورده من ولي أمره، ويرسل له تسميعه على واتساب.' + (DB.kids.length ? '<br><b>تنبيه:</b> الأبناء والبيانات الحالية على هذا الجهاز ستُستبدل.' : '') + '</p><div class="btns"><button class="btn" id="yes">نعم، هذا موبايلي</button><button class="btn line" id="no">لا</button></div>', () => {
+      $('no').onclick = closeModal; $('yes').onclick = () => { closeModal(); if (DB.role !== 'kid' && DB.kids.length) { DB.sessions = []; DB.assignments = []; DB.plans = []; DB.programs = []; DB.kids = []; } apply(); };
+    });
+  }
+  function importK2P(d, dir) {
+    if (isKidDev()) return toast('هذا ملف تسميع يُفتح على موبايل ولي الأمر');
+    const run = () => {
+      let k = kidById(d.kid.id); if (!k) { k = Object.assign({}, d.kid); DB.kids.push(k); }
+      k.linked = true; k.lastRecv = Date.now(); if (!DB.fam) DB.fam = d.fam;
+      let nNew = 0, nPages = 0;
+      d.sessions.forEach((s) => {
+        s.pages.forEach((p) => (p.clips || []).forEach((cl) => { if (cl.file) { cl.path = dir ? dir + '/' + cl.file : undefined; delete cl.file; } }));
+        const old = DB.sessions.find((x) => x.id === s.id);
+        if (!old) { DB.sessions.push(s); nNew++; nPages += s.pages.filter((p) => !p.merged && !p.partial).length; s.pages.forEach((p) => { if (hasAudio(p)) TJ.enqueue(s.id, p.page); }); return; }
+        s.pages.forEach((p) => { const op = old.pages.find((y) => y.page === p.page && y.at === p.at); if (op) { ['decision', 'decidedAt', 'states', 'summary', 'edited', 'tj'].forEach((f) => { if (op[f] !== undefined && (f !== 'states' && f !== 'summary' || op.edited)) p[f] = op[f]; }); } });
+        Object.assign(old, s);
+      });
+      d.programs.forEach((x) => { const pr = DB.programs.find((y) => y.id === x.id); if (!pr) return; if (x.hifz && pr.hifz) Object.assign(pr.hifz, { idx: x.hifz.idx, lastDate: x.hifz.lastDate, done: x.hifz.done, prog: x.hifz.prog }); if (x.rev && pr.rev) Object.assign(pr.rev, x.rev); });
+      d.asgProg.forEach((x) => { const a = DB.assignments.find((y) => y.id === x.id); if (a) a.prog = x.prog; });
+      d.planProg.forEach((x) => { const a = DB.plans.find((y) => y.id === x.id); if (a) a.prog = x.prog; });
+      DB.sessions.filter((s) => s.kidId === k.id).forEach(planProgress);
+      DB.notes.unshift({ id: uid(), text: 'وصل من موبايل ' + k.name + ': ' + (nNew ? ar(nNew) + ' تسميع جديد (' + ar(nPages) + ' صفحة)' : 'تحديث للتقدّم'), at: Date.now(), read: false });
+      save(); toast('وصل تسميع ' + k.name); parent('review');
+    };
+    if (!kidById(d.kid.id) && DB.kids.length) {
+      openModal('<h2>إضافة ' + esc(d.kid.name) + '؟</h2><p class="note">هذا تسميع من موبايل ' + esc(d.kid.name) + '، وليس مضافًا على هذا الجهاز بعد.</p><div class="btns"><button class="btn" id="yes">إضافة ومتابعة</button><button class="btn line" id="no">إلغاء</button></div>', () => { $('no').onclick = closeModal; $('yes').onclick = () => { closeModal(); run(); }; });
+    } else withPin(run);
+  }
+  function unlinkKidDevice() {
+    openModal('<h2>إلغاء الربط؟</h2><p class="note">يعود الجهاز للوضع العائلي (كل الأبناء على موبايل واحد). تبقى تسميعاتك كما هي.</p><div class="btns"><button class="btn red" id="yes">إلغاء الربط</button><button class="btn line" id="no">رجوع</button></div>', () => {
+      $('no').onclick = closeModal; $('yes').onclick = () => { DB.role = 'family'; delete DB.me; save(); closeModal(); home(); };
+    });
   }
 
   /* ================= التنبيهات والتذكيرات ================= */
@@ -1349,6 +1686,7 @@
   // تنبيهات الطفل، الأهم أولًا
   function kidNudges(kid) {
     const d = kidDay(kid.id), out = [], H = hadith();
+    if (isKidDev()) { const n = unsentSessions(kid.id).length; if (n) out.push({ key: 'sendp:' + n, tone: 'blue', title: 'ابعت تسميعك لولي أمرك', text: ar(n) + ' تسميع لم يصله بعد، عشان يسمعه ويعتمده.', act: 'sendp', btn: 'ابعت على واتساب' }); }
     if (d.redo) out.push({ key: 'redo', tone: 'red', title: 'ولي أمرك طلب إعادة ' + ar(d.redo) + ' صفحة', text: 'أعدها اليوم وهي ما زالت حاضرة في ذهنك.' });
     if (d.partial.length) out.push({ key: 'part', tone: 'gold', title: 'بدأت وردًا ولم تكمله', text: d.partial[0].title + ' · أكمل من حيث توقفت، لن تبدأ من الأول.' });
     if (d.mem >= 600 && !d.didToday) out.push({ key: 'khatim', tone: 'green', title: 'أنت تحفظ القرآن كله، ما شاء الله', text: 'خذ بالك، القرآن يتفلّت لو لم تراجعه. ' + HADITH[0][0] + ' ' + HADITH[0][1] + '.' });
@@ -1374,6 +1712,7 @@
       else if (d.mem && !d.rp) out.push({ key: 'norev:' + k.id, tone: 'gold', title: k.name + ' يحفظ ' + ar(d.mem) + ' صفحة بلا خطة مراجعة', text: 'الحفظ بلا مراجعة يتفلّت. خطة المراجعة تبدأ بصفحات قليلة وتزيد تدريجيًا.', act: 'rev', btn: 'خطة مراجعة' });
       if (d.any && d.last && daysSince(d.last) >= 3) out.push({ key: 'gap:' + k.id, tone: 'red', title: k.name + ' لم يسمّع منذ ' + ar(daysSince(d.last)) + ' أيام', text: 'شجّعه يرجع اليوم ولو بصفحة واحدة.' });
     });
+    DB.kids.filter((k) => k.linked).forEach((k) => { const c = parentChanges(k); if (c.any) out.unshift({ key: 'send:' + k.id + ':' + (c.cfg + c.dec), tone: 'blue', title: 'ابعت لـ' + k.name + ' ' + (c.dec ? 'نتيجة مراجعتك' : 'ورده الجديد'), text: (c.dec ? ar(c.dec) + ' صفحة راجعتها' : '') + (c.dec && c.cfg ? ' و' : '') + (c.cfg ? 'تغييرات في الورد والخطط' : '') + ' لم تصل لموبايله بعد.', act: 'send:' + k.id, btn: 'ابعت على واتساب' }); });
     if (DB.kids.length && !DB.pin) out.push({ key: 'pin', tone: 'blue', title: 'ضع رمزًا للوحة ولي الأمر', text: 'حتى لا يعتمد الطفل تسميعه بنفسه.', act: 'set', btn: 'الإعدادات' });
     return out;
   }
@@ -1384,7 +1723,7 @@
   }
   function bindNudges(root, acts, redraw) {
     root.querySelectorAll('[data-ndis]').forEach((b) => (b.onclick = () => { DB.dismiss = DB.dismiss || {}; DB.dismiss[b.dataset.ndis] = today(); save(); redraw(); }));
-    root.querySelectorAll('[data-nact]').forEach((b) => (b.onclick = () => acts[b.dataset.nact] && acts[b.dataset.nact]()));
+    root.querySelectorAll('[data-nact]').forEach((b) => (b.onclick = () => { const [a, arg] = b.dataset.nact.split(':'); if (a === 'send') { const k = kidById(arg); if (k) sendToKid(k, false).then(redraw); return; } acts[a] && acts[a](arg); }));
   }
 
   // إشعارات الجهاز المجدولة (تظهر والتطبيق مغلق)
@@ -1413,12 +1752,12 @@
           if (off === 0 && !d.didToday && d.any) push(base + 1, at(0, S.remEve), d.streak >= 2 ? k.name + '، لا تقطع ' + ar(d.streak) + ' أيام متتالية' : k.name + '، لم تسمّع اليوم بعد', 'باقٍ من اليوم وقت يكفي لورد قصير.', { kidId: k.id });
         }
       });
-      const pn = parentNudges().filter((n) => n.key !== 'pin');
+      const pn = isKidDev() ? [] : parentNudges().filter((n) => n.key !== 'pin');
       if (pn.length) push(900, at(new Date().getHours() >= +S.remPar.split(':')[0] ? 1 : 0, S.remPar), 'ولي الأمر · ' + pn[0].title, pn.slice(1).map((n) => n.title).join(' · ') || pn[0].text, { parent: 1 });
       // ملخص أسبوعي يوم الجمعة
       const fri = (5 - new Date().getDay() + 7) % 7 || 7;
       const sum = DB.kids.map((k) => { const n = DB.sessions.filter((s) => s.kidId === k.id && s.submitted && !s.noReview && now - s.startedAt < 7 * 864e5).reduce((a, s) => a + s.pages.filter((p) => !p.partial).length, 0); return k.name + ': ' + ar(n) + ' صفحة'; }).join(' · ');
-      if (DB.kids.length) push(901, at(fri, '12:30'), 'ملخص أسبوع التسميع', sum, { parent: 1 });
+      if (DB.kids.length && !isKidDev()) push(901, at(fri, '12:30'), 'ملخص أسبوع التسميع', sum + ' · اضغط لترى التقرير ومواضع الأخطاء', { parent: 1, report: DB.kids[0].id });
       if (list.length) await L.schedule({ notifications: list });
     } catch (e) { console.warn('schedule', e); }
   }
@@ -1444,10 +1783,12 @@
     save(); home();
     const L = LN();
     if (L) {
-      try { L.addListener('localNotificationActionPerformed', (a) => { const x = (a.notification && a.notification.extra) || {}; if (R && R.session) return; if (x.kidId && kidById(x.kidId)) kidHome(x.kidId); else if (x.parent) withPin(() => parent('review')); }); } catch (e) {}
+      try { L.addListener('localNotificationActionPerformed', (a) => { const x = (a.notification && a.notification.extra) || {}; if (R && R.session) return; if (x.kidId && kidById(x.kidId)) kidHome(x.kidId); else if (x.report && kidById(x.report)) withPin(() => report(x.report)); else if (x.parent) withPin(() => parent('review')); }); } catch (e) {}
       if (DB.settings.remind && !DB.settings.remAsked) { DB.settings.remAsked = true; enableRemind().then(() => save()); }
       try { Capacitor.Plugins.App.addListener('appStateChange', (st) => { if (st.isActive) reschedule(); }); } catch (e) {}
     }
     reschedule();
+    if (Nat && Nat.addListener) try { Nat.addListener('pack', (e) => { if (e.error) return toast(e.error === 'not-tasmee' ? 'هذا الملف ليس من تطبيق تسميع' : 'تعذّر فتح الملف'); try { importPack(JSON.parse(e.json), e.dir); } catch (x) { toast('الملف تالف'); } }); } catch (e) {}
+    window.__tasmee = { importPack, buildP2K, buildK2P };
   }).catch(() => { app.innerHTML = '<div class="boot">تعذّر تحميل نص المصحف.</div>'; });
 })();

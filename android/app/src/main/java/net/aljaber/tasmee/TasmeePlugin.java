@@ -152,6 +152,160 @@ public class TasmeePlugin extends Plugin {
         call.resolve(r);
     }
 
+    // ---------------------------------------------------------------- المشاركة والربط عبر واتساب
+
+    @Override
+    public void load() {
+        Intent i = getActivity().getIntent();
+        if (i != null) readIncoming(i);
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        readIncoming(intent);
+    }
+
+    private static final String[] WA = { "com.whatsapp", "com.whatsapp.w4b" };
+
+    private void launchShare(Intent send, boolean preferWhatsApp) {
+        Activity a = getActivity();
+        if (preferWhatsApp) {
+            for (String pkg : WA) {
+                try {
+                    a.getPackageManager().getPackageInfo(pkg, 0);
+                    Intent w = new Intent(send); w.setPackage(pkg);
+                    w.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    a.startActivity(w);
+                    return;
+                } catch (Exception ignored) {}
+            }
+        }
+        Intent c = Intent.createChooser(send, "مشاركة");
+        c.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        a.startActivity(c);
+    }
+
+    private File shareDir() {
+        File d = new File(getContext().getCacheDir(), "share");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    private android.net.Uri uriOf(File f) {
+        return androidx.core.content.FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
+    }
+
+    @PluginMethod
+    public void shareText(PluginCall call) {
+        Intent s = new Intent(Intent.ACTION_SEND);
+        s.setType("text/plain");
+        s.putExtra(Intent.EXTRA_TEXT, call.getString("text", ""));
+        getActivity().runOnUiThread(() -> {
+            try { launchShare(s, true); call.resolve(); } catch (Exception e) { call.reject(e.getMessage()); }
+        });
+    }
+
+    /** صورة (الشهادة) للمشاركة أو الحفظ */
+    @PluginMethod
+    public void shareFile(PluginCall call) {
+        try {
+            byte[] data = android.util.Base64.decode(call.getString("b64", ""), android.util.Base64.DEFAULT);
+            File f = new File(shareDir(), call.getString("name", "file.png").replaceAll("[/\\\\]", "_"));
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) { o.write(data); }
+            Intent s = new Intent(Intent.ACTION_SEND);
+            s.setType(call.getString("mime", "image/png"));
+            s.putExtra(Intent.EXTRA_STREAM, uriOf(f));
+            String t = call.getString("text", "");
+            if (!t.isEmpty()) s.putExtra(Intent.EXTRA_TEXT, t);
+            s.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getActivity().runOnUiThread(() -> {
+                try { launchShare(s, false); call.resolve(); } catch (Exception e) { call.reject(e.getMessage()); }
+            });
+        } catch (Exception e) { call.reject(e.getMessage()); }
+    }
+
+    /** ملف الربط: بيانات + التسجيلات في zip واحد يُرسل على واتساب */
+    @PluginMethod
+    public void sharePack(PluginCall call) {
+        new Thread(() -> {
+            try {
+                String name = call.getString("name", "tasmee.zip").replaceAll("[/\\\\]", "_");
+                File f = new File(shareDir(), name);
+                long bytes;
+                try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(f))) {
+                    z.putNextEntry(new java.util.zip.ZipEntry("tasmee.json"));
+                    z.write(call.getString("json", "{}").getBytes("UTF-8"));
+                    z.closeEntry();
+                    com.getcapacitor.JSArray clips = call.getArray("clips");
+                    File dir = clipsDir();
+                    byte[] buf = new byte[65536];
+                    if (clips != null) for (int k = 0; k < clips.length(); k++) {
+                        File c = new File(clips.getString(k));
+                        if (!c.exists() || c.getParentFile() == null || !c.getParentFile().equals(dir)) continue;
+                        z.putNextEntry(new java.util.zip.ZipEntry("clips/" + c.getName()));
+                        try (FileInputStream in = new FileInputStream(c)) { int n; while ((n = in.read(buf)) > 0) z.write(buf, 0, n); }
+                        z.closeEntry();
+                    }
+                }
+                bytes = f.length();
+                Intent s = new Intent(Intent.ACTION_SEND);
+                s.setType("application/zip");
+                s.putExtra(Intent.EXTRA_STREAM, uriOf(f));
+                String t = call.getString("text", "");
+                if (!t.isEmpty()) s.putExtra(Intent.EXTRA_TEXT, t);
+                s.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                getActivity().runOnUiThread(() -> {
+                    try { launchShare(s, true); JSObject r = new JSObject(); r.put("bytes", bytes); call.resolve(r); } catch (Exception e) { call.reject(e.getMessage()); }
+                });
+            } catch (Exception e) { call.reject(e.getMessage()); }
+        }).start();
+    }
+
+    /** فُتح ملف ربط من واتساب: نفكّه وننقل التسجيلات ونرسل البيانات للواجهة */
+    private void readIncoming(Intent intent) {
+        String act = intent.getAction();
+        android.net.Uri uri = null;
+        if (Intent.ACTION_VIEW.equals(act)) uri = intent.getData();
+        else if (Intent.ACTION_SEND.equals(act)) uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (uri == null) return;
+        final android.net.Uri src = uri;
+        intent.setAction(Intent.ACTION_MAIN);
+        intent.setData(null);
+        intent.removeExtra(Intent.EXTRA_STREAM);
+        new Thread(() -> {
+            JSObject r = new JSObject();
+            try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(getContext().getContentResolver().openInputStream(src))) {
+                java.util.zip.ZipEntry e;
+                String json = null;
+                int clips = 0;
+                byte[] buf = new byte[65536];
+                File dir = clipsDir();
+                while ((e = z.getNextEntry()) != null) {
+                    String n = e.getName();
+                    if (n.equals("tasmee.json")) {
+                        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                        int k; while ((k = z.read(buf)) > 0) b.write(buf, 0, k);
+                        json = b.toString("UTF-8");
+                    } else if (n.startsWith("clips/") && !n.contains("..")) {
+                        String fn = n.substring(6).replaceAll("[^A-Za-z0-9_.\\-]", "_");
+                        if (fn.isEmpty()) continue;
+                        File out = new File(dir, fn);
+                        if (!out.exists()) {
+                            try (java.io.FileOutputStream o = new java.io.FileOutputStream(out)) { int k; while ((k = z.read(buf)) > 0) o.write(buf, 0, k); }
+                            clips++;
+                        }
+                    }
+                }
+                if (json == null) r.put("error", "not-tasmee");
+                else { r.put("json", json); r.put("dir", dir.getAbsolutePath()); r.put("clips", clips); }
+            } catch (Exception ex) {
+                r.put("error", String.valueOf(ex.getMessage()));
+            }
+            notifyListeners("pack", r, true);
+        }).start();
+    }
+
     /** حجم التسجيلات المحفوظة */
     @PluginMethod
     public void storage(PluginCall call) {
