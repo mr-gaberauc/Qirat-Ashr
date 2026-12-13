@@ -51,7 +51,12 @@
   DB.kids = DB.kids || []; DB.assignments = DB.assignments || []; DB.sessions = DB.sessions || []; DB.notes = DB.notes || [];
   DB.pin = DB.pin || ''; DB.settings = Object.assign({ record: true, showHeard: true, engine: 'auto', pin: true, autoDel: false, tajweed: true, tjSoft: true }, DB.settings || {});
   DB.plans = DB.plans || []; DB.programs = DB.programs || [];
+  DB.programs = DB.programs.reduce((a, x) => { if (x.type) return a.concat([x]); const base = { kidId: x.kidId, createdAt: x.createdAt, memPages: x.memPages, days: x.days, stopped: x.stopped };
+    if (x.hifz) a.push(Object.assign({}, base, { id: x.id, type: 'hifz', hifz: x.hifz })); if (x.rev) a.push(Object.assign({}, base, { id: x.id + 'r', type: 'rev', rev: Object.assign({ linkHifz: true }, x.rev) })); return a; }, []);
   DB.kids.forEach((k, i) => { if (!k.color) k.color = COLORS[i % COLORS.length]; });
+  // ملفات تسجيل الصفحة (قد تكون عدة ملفات: سورة لكل ملف، وجلسة لكل ملف)
+  const clipsOf = (p) => (p.audioDeleted ? [] : p.clips ? p.clips : p.audioPath ? [{ path: p.audioPath }] : p.audioKey || p.audio ? [{ key: p.audioKey || null }] : []);
+  const hasAudio = (p) => clipsOf(p).length > 0;
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) { toast('تعذّر الحفظ على هذا الجهاز'); } };
 
   const audioDB = (() => {
@@ -164,7 +169,7 @@
   const kidById = (id) => DB.kids.find((k) => k.id === id);
   const avatar = (k, cls) => '<div class="av ' + (cls || '') + '" style="background:' + esc(k ? k.color : '#999') + '">' + esc(k ? k.name.trim().charAt(0) : '؟') + '</div>';
   const unread = () => DB.notes.filter((n) => !n.read).length;
-  const needsReview = (s) => s.submitted && !s.noReview && s.pages.some((p) => !p.decision);
+  const needsReview = (s) => s.submitted && !s.noReview && s.pages.some((p) => !p.decision && !p.partial && !p.merged);
   const pendingReviews = () => DB.sessions.filter(needsReview).length;
   const avgScore = (s) => (s.pages.length ? Math.round(s.pages.reduce((a, p) => a + p.summary.score, 0) / s.pages.length) : 0);
   const whenText = (t) => new Date(t).toLocaleString('ar-EG', { weekday: 'long', hour: 'numeric', minute: '2-digit' });
@@ -258,15 +263,16 @@
     const q = reqOf(obj), need = what === 'listen' ? q.listen : q.read;
     toast((what === 'listen' ? 'أتممت استماعًا' : 'أتممت قراءة') + ' (' + ar(need ? Math.min(p[what], need) : p[what]) + (need ? ' من ' + ar(need) : '') + ')');
   }
-  function stepsHTML(kind, obj, reciteLabel, reciteDone) {
+  function stepsHTML(kind, obj, reciteLabel, reciteDone, cont) {
     const p = progOf(kind, obj), q = reqOf(obj), ready = readyToRecite(kind, obj);
     if (kind === 'prh' && !obj.id) { const pr = DB.programs.find((x) => x.hifz === obj); if (pr) Object.defineProperty(obj, 'id', { value: pr.id, enumerable: false, configurable: true }); }
     const row = (done, label, cnt, act) => '<div class="step' + (done ? ' done' : '') + '"><span class="tick">' + (done ? ic('check', ' style="width:16px;height:16px"') : '') + '</span><div class="grow">' + label + (cnt ? ' <span class="sub">' + cnt + '</span>' : '') + '</div>' + (act || '') + '</div>';
     let h = '<div class="steps">';
     if (q.listen) h += row(p.listen >= q.listen, 'استمع للمقطع ' + ar(q.listen) + ' مرات', '(' + ar(Math.min(p.listen, q.listen)) + '/' + ar(q.listen) + ')', '<button class="btn sm soft" data-act="listen" data-kind="' + kind + '" data-id="' + obj.id + '">' + ic('head', ' style="width:18px;height:18px"') + 'استمع</button>');
     if (q.read) h += row(p.read >= q.read, 'اقرأه نظرًا بصوتك ' + ar(q.read) + ' مرات', '(' + ar(Math.min(p.read, q.read)) + '/' + ar(q.read) + ')', '<button class="btn sm soft" data-act="read" data-kind="' + kind + '" data-id="' + obj.id + '">' + ic('eye', ' style="width:18px;height:18px"') + 'اقرأ</button>');
-    h += row(reciteDone, reciteLabel, '', reciteDone ? '' : '<button class="btn sm" data-act="recite" data-kind="' + kind + '" data-id="' + obj.id + '"' + (ready ? '' : ' disabled') + '>' + ic('mic', ' style="width:18px;height:18px"') + 'سمِّع</button>');
-    if (!ready && !reciteDone) h += '<p class="sub" style="margin:6px 0 0">يُفتح التسميع بعد إتمام الخطوات السابقة.</p>';
+    h += row(reciteDone, reciteLabel, '', reciteDone ? '' : '<button class="btn sm" data-act="recite" data-kind="' + kind + '" data-id="' + obj.id + '"' + (ready || cont ? '' : ' disabled') + '>' + ic('mic', ' style="width:18px;height:18px"') + (cont ? 'أكمل' : 'سمِّع') + '</button>');
+    if (cont) h += '<p class="sub" style="margin:6px 0 0">بدأت التسميع، وستكمل من حيث توقفت.</p>';
+    if (!ready && !reciteDone && !cont) h += '<p class="sub" style="margin:6px 0 0">يُفتح التسميع بعد إتمام الخطوات السابقة.</p>';
     return h + '</div>';
   }
   function statusIcon(s) {
@@ -291,7 +297,7 @@
         '<div class="grow"><h3>' + esc(a.title) + '</h3><div class="sub">' + esc(a.span || '') + '</div><div class="btns" style="margin-top:6px"><span class="chip">' + (a.date === today() ? 'وِرد اليوم' : esc(a.date)) + '</span><span class="chip">' + 'غيبًا' + '</span>' +
         (all ? '<span class="chip g">' + ic('check', ' style="width:14px;height:14px"') + 'اعتمده ولي الأمر</span>' : submitted ? '<span class="chip y">' + ic('check', ' style="width:14px;height:14px"') + 'أتممته</span>' : st.redo ? '<span class="chip r">' + ar(st.redo) + ' للإعادة</span>' : '') + '</div></div></div>' +
         '<div class="legend"><span><i class="dot" style="background:#17835f"></i>اعتمدها ولي الأمر ' + ar(st.approved) + '</span><span><i class="dot" style="background:#c39a4a"></i>بانتظاره ' + ar(st.pending) + '</span><span>من ' + ar(st.total) + ' صفحة</span></div>' +
-        (all ? '' : submitted ? '<p class="note" style="margin:12px 0 0">أحسنت! سلّمت الوِرد كاملًا، وهو الآن عند ولي أمرك.</p>' : stepsHTML('asg', a, (st.approved + st.pending ? 'أكمل التسميع من الحفظ' : 'سمِّعه') + ' (' + ar(st.todo + st.redo) + ' صفحة متبقية)', false)) + '</div>';
+        (all ? '' : submitted ? '<p class="note" style="margin:12px 0 0">أحسنت! سلّمت الوِرد كاملًا، وهو الآن عند ولي أمرك.</p>' : stepsHTML('asg', a, (st.approved + st.pending ? 'أكمل التسميع من الحفظ' : 'سمِّعه') + ' (' + ar(st.todo + st.redo) + ' صفحة متبقية)', false, hasPartial('asg:' + a.id))) + '</div>';
     };
     const open = asgs.filter((a) => { const st = asgStatus(a); return st.approved < st.total; }), done = asgs.filter((a) => { const st = asgStatus(a); return st.approved === st.total; });
     const plans = DB.plans.filter((x) => x.kidId === kidId && !x.stopped);
@@ -301,7 +307,7 @@
     app.innerHTML =
       '<div class="hero"><div class="bar"><button class="ibtn" id="back">' + ic('back') + '</button><div class="grow"><p style="margin:0">السلام عليكم</p><h1>' + esc(kid.name) + '</h1></div>' + avatar(kid, 'lg') + '</div>' +
       '<div class="stats"><div class="stat"><b>' + ar(week) + '</b><span>صفحة هذا الأسبوع</span></div><div class="stat"><b>' + ar(streak(kidId)) + '</b><span>أيام متتالية</span></div><div class="stat"><b>' + (acc ? ar(acc) + '٪' : '—') + '</b><span>متوسط الدقة</span></div></div></div>' +
-      '<div class="wrap">' + (progs.length ? '<div class="h2">ورد اليوم</div>' + progs.map((x) => programCard(x, true)).join('') : '') +
+      '<div class="wrap">' + (progs.length ? '<div class="h2">ورد اليوم</div>' + progs.sort((a, b) => (a.type === 'hifz' ? -1 : 1)).map((x) => programCard(x, true)).join('') : '') +
       (plans.length || !progs.length ? '<div class="h2">خطة الحفظ</div>' + (plans.map((x) => planCard(x, true)).join('') || '<div class="card empty" style="padding:18px">' + ic('book') + '<div>لا توجد خطة حفظ بعد. يضيفها ولي أمرك من لوحته ← «الحفظ».</div></div>') : '') +
       '<div class="h2">أوراد المراجعة</div>' + (open.map(card).join('') || '<div class="card empty" style="padding:18px">' + ic('list') + '<div>لا يوجد وِرد مراجعة الآن.</div></div>') +
       (done.length ? '<details class="card"><summary>' + ic('check') + 'أوراد منجزة (' + ar(done.length) + ')</summary>' + done.map(card).join('') + '</details>' : '') +
@@ -309,9 +315,9 @@
       '<div class="h2">سجلّي</div>' + (log ? '<div class="card" style="padding:4px 12px">' + log + '</div>' : '<div class="card empty" style="padding:18px">لم تسمّع شيئًا بعد.</div>') + '</div>';
     $('back').onclick = home;
     $('lis').onclick = () => pickListen(kidId);
-    $('free').onclick = () => pickSurah((s) => startRecite({ kidId, range: { kind: 'surah', from: s }, mode: 'hidden', title: 'سورة ' + surahName(s) }), true);
-    app.querySelectorAll('[data-prr]').forEach((b) => (b.onclick = () => { const pr = DB.programs.find((x) => x.id === b.dataset.prr), r = nextRev(pr); if (r) startRecite({ kidId, range: r.range, title: 'مراجعة: ' + rangeTitle(r.range), programId: pr.id, part: 'rev', revWraps: r.wraps }); }));
-    app.querySelectorAll('[data-prd]').forEach((b) => (b.onclick = () => { const pr = DB.programs.find((x) => x.id === b.dataset.prd), pages = redoPages(pr); if (pages.length) startRecite({ kidId, range: { kind: 'plist', pages }, title: 'إعادة: ' + rangeTitle({ kind: 'plist', pages }), programId: pr.id, part: 'redo' }); }));
+    $('free').onclick = () => pickSurah((s) => startRecite({ kidId, range: { kind: 'surah', from: s }, title: 'سورة ' + surahName(s), tkey: 'free:' + kidId + ':' + s + ':' + today() }), true);
+    app.querySelectorAll('[data-prr]').forEach((b) => (b.onclick = () => { const pr = DB.programs.find((x) => x.id === b.dataset.prr), r = nextRev(pr); if (r) startRecite({ kidId, range: r.range, title: 'مراجعة: ' + rangeTitle(r.range), programId: pr.id, part: 'rev', revWraps: r.wraps, tkey: revKey(pr, r) }); }));
+    app.querySelectorAll('[data-prd]').forEach((b) => (b.onclick = () => { const pr = DB.programs.find((x) => x.id === b.dataset.prd), pages = redoPages(pr); if (pages.length) startRecite({ kidId, range: { kind: 'plist', pages }, title: 'إعادة: ' + rangeTitle({ kind: 'plist', pages }), programId: pr.id, part: 'redo', tkey: 'redo:' + pr.id + ':' + pages.join('-') }); }));
     app.querySelectorAll('[data-sv]').forEach((b) => (b.onclick = () => result(DB.sessions.find((x) => x.id === b.dataset.sv), () => kidHome(kidId), true)));
     app.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => {
       const kind = b.dataset.kind, id = b.dataset.id, act = b.dataset.act;
@@ -319,18 +325,18 @@
         const pr = DB.programs.find((x) => x.id === id), h = nextHifz(pr); if (!h) return;
         const title = 'حفظ: ' + rangeTitle(h.range);
         if (act === 'listen') return listen({ range: h.range, title, back: () => kidHome(kidId), onPass: () => bump('prh', id, 'listen') });
-        if (act === 'read') return startRecite({ kidId, range: h.range, title: 'قراءة نظرًا: ' + title, purpose: 'read', target: { kind: 'prh', id } });
-        return startRecite({ kidId, range: h.range, title, programId: id, part: 'hifz', portionEnd: h.end });
+        if (act === 'read') return startRecite({ kidId, range: h.range, title: 'قراءة نظرًا: ' + title, purpose: 'read', target: { kind: 'prh', id }, tkey: 'read:' + hifzKey(pr, h) + ':' + progOf('prh', pr.hifz).read });
+        return startRecite({ kidId, range: h.range, title, programId: id, part: 'hifz', portionEnd: h.end, tkey: hifzKey(pr, h) });
       }
       const obj = kind === 'asg' ? DB.assignments.find((x) => x.id === id) : DB.plans.find((x) => x.id === id);
       const range = kind === 'asg' ? obj.range : portionOf(obj), title = kind === 'asg' ? obj.title : 'حفظ: ' + rangeTitle(range);
       if (act === 'listen') listen({ range, title, back: () => kidHome(kidId), onPass: () => bump(kind, id, 'listen') });
-      else if (act === 'read') startRecite({ kidId, range, mode: 'visible', title: 'قراءة نظرًا: ' + title, purpose: 'read', target: { kind, id } });
+      else if (act === 'read') startRecite({ kidId, range, title: 'قراءة نظرًا: ' + title, purpose: 'read', target: { kind, id }, tkey: 'read:' + kind + ':' + id + ':' + JSON.stringify(range) + ':' + progOf(kind, obj).read });
       else if (kind === 'plan') recitePlan(kidId, obj);
       else {
         const st = asgStatus(obj);
         const left = buildPages(obj.range).filter((p) => { const r = st.map[p.page]; return !r || r.decision === 'redo'; }).map((p) => p.page);
-        startRecite({ kidId, range: obj.range, mode: obj.mode, title: obj.title, assignmentId: obj.id, onlyPages: left });
+        startRecite({ kidId, range: obj.range, title: obj.title, assignmentId: obj.id, onlyPages: left, tkey: 'asg:' + obj.id });
       }
     }));
   }
@@ -385,13 +391,12 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) leftApp(); else backToApp(); });
   if (NATIVE && CAP.Plugins.App) CAP.Plugins.App.addListener('appStateChange', (st) => { if (!st.isActive) leftApp(); else backToApp(); });
   const heard = (t) => { if (DB.settings.showHeard && $('heard')) $('heard').textContent = t; };
-  const clipId = (page) => R.sessionId + '_' + page;
 
   function startListening() {
     if (!R || R.listening) return;
     R.listening = true;
     if (Nat) {
-      natListeners().then(() => Nat.start({ lang: 'ar-SA', clip: DB.settings.record ? clipId(R.pages[R.pi].page) : undefined, recognize: R.engine === 'speech' }))
+      natListeners().then(() => Nat.start({ lang: 'ar-SA', clip: DB.settings.record ? R.curClip : undefined, recognize: R.engine === 'speech' }))
         .catch((e) => { if (!R) return; R.listening = false; dock(); micHelp(String((e && e.message) || e) === 'not-allowed' ? 'لم يُسمح باستخدام الميكروفون.' : 'تعذّر تشغيل الميكروفون.'); });
     } else {
       if (R.engine === 'speech') webRecognition();
@@ -434,26 +439,10 @@
       if (R.recorder && R.recorder.state === 'recording') return;
       const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
       const mr = new MediaRecorder(R.stream, mime ? { mimeType: mime } : undefined);
-      R.chunks = []; R.recPage = R.pages[R.pi].page;
+      R.chunks = [];
       mr.ondataavailable = (e) => { if (e.data && e.data.size) R.chunks.push(e.data); };
       mr.start(1000); R.recorder = mr;
     } catch (e) { toast('لن يُحفظ تسجيل صوتي: لم يُسمح بالميكروفون'); }
-  }
-  // ينهي تسجيل الصفحة الحالية، ويبدأ تسجيل الصفحة التالية إن وُجدت
-  async function finishClip(nextPage) {
-    if (!R || !DB.settings.record) return null;
-    if (Nat) {
-      try {
-        const r = nextPage != null && R.listening ? await Nat.rotateClip({ clip: clipId(nextPage) }) : await Nat.closeClip();
-        return r && r.path && r.bytes > 3200 ? { path: r.path, ms: r.ms } : null;
-      } catch (e) { return null; }
-    }
-    if (!R.recorder || R.recorder.state === 'inactive') return null;
-    const mr = R.recorder, chunks = R.chunks, key = R.sessionId + ':' + R.recPage;
-    R.recorder = null;
-    const ok = await new Promise((res) => { mr.onstop = () => { const b = new Blob(chunks, { type: mr.mimeType || 'audio/webm' }); if (b.size) audioDB.put(key, b).then(() => res(true)); else res(false); }; try { mr.stop(); } catch (e) { res(false); } });
-    if (nextPage != null && R && R.listening) webRecorder();
-    return ok ? { idb: key } : null;
   }
   function micHelp(msg) {
     openModal('<h2>الميكروفون</h2><p class="note warn">' + esc(msg) + '</p><p class="note">' +
@@ -464,25 +453,41 @@
   }
 
   /* ================= شاشة التسميع ================= */
+  // نتائج الهدف (ورد/حفظ/مراجعة) عبر كل الجلسات: لكل صفحة آخر نتيجة مكتملة وآخر نتيجة ناقصة
+  function targetState(tkey) {
+    const done = {}, part = {};
+    if (!tkey) return { done, part };
+    DB.sessions.filter((x) => x.tkey === tkey).forEach((x) => x.pages.forEach((p) => {
+      if (p.merged) return;
+      const m = p.partial ? part : done;
+      if (!m[p.page] || m[p.page].at <= p.at) m[p.page] = p;
+    }));
+    for (const pg in part) if (done[pg] && done[pg].at >= part[pg].at) delete part[pg];
+    return { done, part };
+  }
+  const hasPartial = (tkey) => Object.keys(targetState(tkey).part).length > 0;
   function startRecite(o) {
     let pages = buildPages(o.range);
     if (o.onlyPages && o.onlyPages.length) pages = pages.filter((p) => o.onlyPages.includes(p.page));
-    if (!pages.length) return toast('لا توجد صفحات في هذا النطاق');
+    const ts = targetState(o.tkey);
+    if (o.tkey && !o.onlyPages) pages = pages.filter((p) => !ts.done[p.page]);
+    if (!pages.length) return toast('لا توجد صفحات متبقية في هذا الورد');
     stopListen();
-    const session = { id: uid(), kidId: o.kidId, programId: o.programId || null, part: o.part || null, portionEnd: o.portionEnd, revWraps: o.revWraps || undefined, purpose: o.purpose || 'recite', target: o.target || null, noReview: o.purpose === 'read' || undefined, planId: o.planId || null, assignmentId: o.assignmentId || null, title: o.title, range: o.range, mode: o.mode, startedAt: Date.now(), pages: [], submitted: false };
+    const session = { id: uid(), kidId: o.kidId, tkey: o.tkey || null, programId: o.programId || null, part: o.part || null, portionEnd: o.portionEnd, revWraps: o.revWraps || undefined, purpose: o.purpose || 'recite', target: o.target || null, noReview: o.purpose === 'read' || undefined, planId: o.planId || null, assignmentId: o.assignmentId || null, title: o.title, range: o.range, startedAt: Date.now(), pages: [], submitted: false };
     DB.sessions.push(session); save();
-    R = { session, sessionId: session.id, pages, pi: 0, mode: o.purpose === 'read' ? 'visible' : 'hidden', engine: engineOn() ? 'speech' : 'manual', listening: false, kidId: o.kidId, seg: 0 };
+    R = { session, sessionId: session.id, pages, pi: 0, mode: o.purpose === 'read' ? 'visible' : 'hidden', engine: engineOn() ? 'speech' : 'manual', listening: false, kidId: o.kidId, seg: 0, clipSeq: 0, resume: ts.part };
     if (Nat && DB.settings.pin) Nat.pin({ on: true }).catch(() => {});
     BACK = () => finishRecite();
     app.innerHTML =
       '<div class="rc-top"><div class="bar"><button class="ibtn light" id="rcBack">' + ic('back') + '</button><div class="grow"><div class="rc-title" id="rcT"></div><div class="rc-meta" id="rcM"></div></div>' +
-      '<button class="ibtn light" id="eye" aria-label="إظهار النص"></button></div><div class="track"><i id="trk"></i></div></div>' +
+      '<button class="ibtn light hidden" id="eye"></button></div><div class="track"><i id="trk"></i></div></div>' +
       '<div class="page"><div class="page-in"><div class="pg-meta"><span id="pgS"></span><span id="pgJ"></span></div><div class="quran" id="quran"></div><div class="pg-num"><span id="pgN"></span></div></div></div>' +
       '<div class="heard" id="heard"></div><div class="spacer"></div><div class="dock" id="dock"></div>';
     $('rcBack').onclick = () => finishRecite();
-    // التسميع غيبًا دائمًا؛ إظهار النص فقط في القراءة نظرًا
-    const eye = () => { $('quran').classList.toggle('show', R.mode === 'visible'); $('eye').classList.add('hidden'); };
-    loadPage(0); eye(); dock();
+    loadPage(0);
+    $('quran').classList.toggle('show', R.mode === 'visible');
+    dock();
+    if (R.resumed) toast('نكمل من حيث توقفت', 2200);
     if (!engineOn() && DB.settings.engine !== 'manual') toast('هذا الجهاز لا يدعم التعرف على الصوت، فعّلنا الوضع اليدوي', 4000);
   }
   function dock() {
@@ -491,8 +496,8 @@
     $('dock').innerHTML =
       '<button class="dk" id="hBtn"><span>' + ic(manual ? 'plus' : 'bulb') + '</span><span>' + (manual ? 'كلمة' : 'تلميح') + '</span></button>' +
       '<div class="micw"><button class="mic' + (R.listening ? ' on' : '') + '" id="micBtn" aria-label="الميكروفون">' + (R.listening ? '<svg viewBox="0 0 24 24">' + P.pause + '</svg>' : ic('mic')) + '</button><div class="mic-st">' +
-      (R.listening ? (manual ? 'يُسجَّل صوتك' : 'أسمعك الآن') : 'اضغط وابدأ القراءة') + '</div></div>' +
-      '<button class="dk" id="' + (manual ? 'aBtn' : 'fBtn') + '"><span>' + ic(manual ? 'chev' : 'flag') + '</span><span>' + (manual ? 'آية' : 'إنهاء') + '</span></button>';
+      (R.listening ? (manual ? 'يُسجَّل صوتك' : 'أسمعك الآن') : R.resumed && !R.matcherTouched ? 'اضغط وأكمل القراءة' : 'اضغط وابدأ القراءة') + '</div></div>' +
+      '<button class="dk" id="' + (manual ? 'aBtn' : 'fBtn') + '"><span>' + ic(manual ? 'chev' : 'flag') + '</span><span>' + (manual ? 'آية' : 'توقف') + '</span></button>';
     $('micBtn').onclick = () => (R.listening ? stopListening() : startListening());
     $('hBtn').onclick = () => (manual ? R.matcher.manual(1) : R.matcher.hint());
     if (manual) $('aBtn').onclick = () => R.matcher.manualAyah(R.pages[R.pi].ayahEnd); else $('fBtn').onclick = () => finishRecite();
@@ -504,6 +509,32 @@
     if (R.matcher) { R.matcher.state.forEach((s) => { if (s === 1 || s === 5) ok++; else if (s === 3 || s === 7) err++; }); for (const k in R.matcher.extra) err += R.matcher.extra[k].length; }
     return { ok, err };
   }
+  // نهايات السور داخل الصفحة: كل سورة تُسجَّل في ملف مستقل
+  const surahCuts = (page) => page.wordAyah.map((x, i) => (i + 1 < page.wordAyah.length && page.wordAyah[i + 1][0] !== x[0] ? i : -1)).filter((i) => i >= 0);
+  function clipLabel(page, from, to) { if (to < from) return ''; return segsText(readSegs({ wordAyah: page.wordAyah.slice(from, to + 1) }, to - from)); }
+  // يُنهي ملف التسجيل الحالي (ويبدأ التالي إن طُلب) ويعيد بياناته
+  async function cutClip(nextId) {
+    if (!R || !DB.settings.record) return null;
+    const page = R.pages[R.pi], from = R.clipFrom || 0, to = Math.min(R.matcher.pos, page.words.length) - 1, id = R.curClip;
+    let c = null;
+    if (Nat) {
+      try {
+        const r = nextId && R.listening ? await Nat.rotateClip({ clip: nextId }) : await Nat.closeClip();
+        if (r && r.path && r.bytes > 3200) c = { path: r.path, ms: r.ms };
+      } catch (e) {}
+    } else if (R.recorder && R.recorder.state !== 'inactive') {
+      const mr = R.recorder, chunks = R.chunks;
+      R.recorder = null;
+      const ok = await new Promise((res) => { mr.onstop = () => { const b = new Blob(chunks, { type: mr.mimeType || 'audio/webm' }); if (b.size) audioDB.put(id, b).then(() => res(true)); else res(false); }; try { mr.stop(); } catch (e) { res(false); } });
+      if (ok) c = { key: id };
+    }
+    if (!R) return c;
+    if (nextId) { R.curClip = nextId; if (!Nat && R.listening) webRecorder(); }
+    R.clipFrom = to + 1;
+    if (c) c.label = clipLabel(page, from, to);
+    return c;
+  }
+  const nextClipId = (page) => R.sessionId + '_' + page + '_' + ++R.clipSeq;
   function loadPage(pi) {
     R.pi = pi;
     const page = R.pages[pi], q = $('quran');
@@ -519,63 +550,97 @@
       $('rcM').innerHTML = 'صفحة ' + ar(pi + 1) + ' من ' + ar(R.pages.length) + ' &nbsp;<span class="chip g">' + ic('check', ' style="width:14px;height:14px"') + ar(c.ok) + '</span>' + (c.err ? ' <span class="chip r">' + ar(c.err) + ' خطأ</span>' : '');
       $('trk').style.width = ((pi + R.matcher.pos / page.words.length) / R.pages.length) * 100 + '%';
     };
+    const cuts = surahCuts(page);
     const cur = () => {
       spans.forEach((s) => s.classList.remove('cur'));
       const c = spans[R.matcher.pos];
       if (c) { c.classList.add('cur'); const r = c.getBoundingClientRect(); if (r.bottom > innerHeight - 200 || r.top < 110) scrollBy({ top: r.top - innerHeight / 3, behavior: 'smooth' }); }
       meta();
+      // انتهت سورة داخل الصفحة: نغلق ملفها ونبدأ ملف السورة التالية
+      const k = cuts.find((i) => i >= (R.clipFrom || 0) && R.matcher.pos > i);
+      if (k != null && !R.matcher.done && !R.cutting) { R.cutting = true; cutClip(nextClipId(page.page)).then((cl) => { if (R) { if (cl) R.pageClips.push(cl); R.cutting = false; } }); }
     };
     R.matcher = new E.Matcher(page.words, page.keys, {
-      onChange: (i, st) => { const el = spans[i]; if (!el) return; if (st === 'doubt-pending') return el.classList.add('dp'); el.className = 'w s' + st; cur(); },
+      onChange: (i, st) => { const el = spans[i]; if (!el) return; R.matcherTouched = true; if (st === 'doubt-pending') return el.classList.add('dp'); el.className = 'w s' + st; cur(); },
       onDone: () => pageDone(),
     });
     if (prev) R.matcher.consumed = Object.assign({}, prev.consumed);
+    R.pageClips = []; R.clipFrom = 0; R.curClip = nextClipId(page.page); R.prevPart = null;
+    // إكمال صفحة بدأها في جلسة سابقة
+    const pp = R.resume && R.resume[page.page];
+    if (pp && pp.states && pp.pos) {
+      R.prevPart = pp; R.resumed = true;
+      R.matcher.state = pp.states.slice(); R.matcher.pos = pp.pos; R.matcher.heard = Object.assign({}, pp.heard || {}); R.matcher.extra = Object.assign({}, pp.extra || {});
+      R.matcher.state.forEach((st, i) => { if (spans[i]) spans[i].className = 'w s' + st; });
+      R.clipFrom = pp.pos;
+    }
     cur();
     scrollTo({ top: 0 });
   }
   function pageResult(partial) {
     const page = R.pages[R.pi];
     const upto = partial ? R.matcher.pos - 1 : page.words.length - 1;
-    const r = { page: page.page, at: Date.now(), states: R.matcher.state.slice(), heard: Object.assign({}, R.matcher.heard), extra: Object.assign({}, R.matcher.extra), summary: R.matcher.summary(), engine: R.engine, segs: readSegs(page, upto) };
+    const r = { page: page.page, at: Date.now(), pos: R.matcher.pos, states: R.matcher.state.slice(), heard: Object.assign({}, R.matcher.heard), extra: Object.assign({}, R.matcher.extra), summary: R.matcher.summary(), engine: R.engine, segs: readSegs(page, upto) };
     if (partial) r.partial = true;
     return r;
   }
+  // يجمع ملفات الصفحة (من الجلسات السابقة ومن هذه الجلسة) في النتيجة
+  function attachClips(res) {
+    const prev = R.prevPart ? clipsOf(R.prevPart) : [];
+    const all = prev.concat(R.pageClips.filter(Boolean));
+    if (all.length) res.clips = all;
+    else res.noAudio = !DB.settings.record ? 'التسجيل مقفول' : R.silent ? 'الجهاز لم يرسل صوتًا' : 'التسجيل فارغ';
+    if (R.prevPart) { R.prevPart.merged = true; R.prevPart.decision = R.prevPart.decision || 'merged'; res.resumed = true; }
+  }
   async function pageDone() {
     if (!R || R.busy) return; R.busy = true;
+    while (R && R.cutting) await new Promise((r) => setTimeout(r, 50));
     const res = pageResult(false);
     const next = R.pi + 1 < R.pages.length ? R.pages[R.pi + 1].page : null;
-    const clip = await finishClip(next);
+    const cl = await cutClip(next != null ? R.sessionId + '_' + next + '_' + (R.clipSeq + 1) : null);
     if (!R) return;
-    if (clip) Object.assign(res, clip.path ? { audioPath: clip.path, audioMs: clip.ms } : { audioKey: clip.idb });
-    else res.noAudio = !DB.settings.record ? 'التسجيل مقفول' : R.silent ? 'الجهاز لم يرسل صوتًا' : 'التسجيل فارغ';
+    if (next != null) R.clipSeq++;
+    R.pageClips.push(cl);
+    attachClips(res);
     R.session.pages.push(res); save();
-    if (res.audioPath || res.audioKey) TJ.enqueue(R.sessionId, res.page);
+    if (res.clips) TJ.enqueue(R.sessionId, res.page);
     if (next != null) {
       toast(res.summary.score >= 90 ? 'ما شاء الله! ننتقل للصفحة التالية' : 'انتهت الصفحة، ننتقل للتالية', 1500);
-      setTimeout(() => { if (!R) return; loadPage(R.pi + 1); R.busy = false; }, 700);
+      const keep = R.curClip;
+      setTimeout(() => { if (!R) return; loadPage(R.pi + 1); R.curClip = keep; R.busy = false; }, 700);
     } else { R.busy = false; finishRecite(true); }
   }
   async function finishRecite(allDone) {
     if (!R) return home();
     if (R.busy) return;
     R.busy = true;
+    while (R.cutting) await new Promise((r) => setTimeout(r, 50));
     const sess = R.session, kidId = R.kidId;
-    const partial = !allDone && R.matcher && R.matcher.pos > 0 && !R.matcher.done;
+    const resumedNoNew = R.prevPart && R.matcher.pos === R.prevPart.pos;
+    const partial = !allDone && R.matcher && R.matcher.pos > 0 && !R.matcher.done && !resumedNoNew;
     if (R.listening) { R.listening = false; if (Nat) { try { await Nat.stop(); } catch (e) {} } else if (R.rec) { try { R.rec.onend = null; R.rec.abort(); } catch (e) {} } }
-    if (partial) { const res = pageResult(true); const clip = await finishClip(null); if (clip) Object.assign(res, clip.path ? { audioPath: clip.path, audioMs: clip.ms } : { audioKey: clip.idb }); sess.pages.push(res); if (clip) TJ.enqueue(sess.id, res.page); }
-    else if (!allDone) await finishClip(null);
+    if (partial) { const res = pageResult(true); R.pageClips.push(await cutClip(null)); attachClips(res); sess.pages.push(res); if (res.clips) TJ.enqueue(sess.id, res.page); }
+    else if (!allDone) await cutClip(null);
     stopRecite();
     if (!sess.pages.length) { DB.sessions = DB.sessions.filter((s) => s.id !== sess.id); save(); return kidHome(kidId); }
     sess.endedAt = Date.now(); sess.submitted = true;
-    if (sess.programId) programAdvance(sess);
-    if (sess.purpose === 'read' && sess.target && sess.pages.filter((p) => !p.partial).length >= buildPages(sess.range).length) bump(sess.target.kind, sess.target.id, 'read');
+    targetDone(sess);
     const kid = kidById(kidId);
-    const text = (kid ? kid.name : 'الطفل') + (sess.purpose === 'read' ? ' قرأ نظرًا ' : ' سمّع ') + segsText(sessionSegs(sess), true) + ' · ' + ar(sess.pages.length) + ' صفحة · الدقة ' + ar(avgScore(sess)) + '٪';
+    const text = (kid ? kid.name : 'الطفل') + (sess.purpose === 'read' ? ' قرأ نظرًا ' : ' سمّع ') + segsText(sessionSegs(sess), true) + ' · ' + ar(sess.pages.length) + ' صفحة' + (sess.pages.some((p) => p.partial) ? ' (سيكمل لاحقًا)' : '') + ' · الدقة ' + ar(avgScore(sess)) + '٪';
     DB.notes.unshift({ id: uid(), sessionId: sess.id, text, at: Date.now(), read: false });
     DB.notes = DB.notes.slice(0, 200);
     save();
     try { if ('Notification' in window && Notification.permission === 'granted') new Notification('تسميع', { body: text }); } catch (e) {}
     result(sess);
+  }
+  // اكتمل الهدف عبر جلسة أو أكثر؟
+  function targetDone(sess) {
+    if (!sess.tkey) return;
+    const ts = targetState(sess.tkey), all = buildPages(sess.range).every((p) => ts.done[p.page]);
+    if (!all || DB.sessions.some((x) => x.tkey === sess.tkey && x.tkeyDone)) return;
+    sess.tkeyDone = true;
+    if (sess.programId) programAdvance(sess);
+    if (sess.purpose === 'read' && sess.target) bump(sess.target.kind, sess.target.id, 'read');
   }
   function stopRecite() {
     stopListen(); TJ.clear();
@@ -612,7 +677,7 @@
       (fromLog ? '' : '<p class="note" style="text-align:right;margin-top:14px">' + (sess.noReview ? 'سُجّلت قراءتك، وتظهر في سجلّك وعند ولي أمرك.' : 'وصلت المراجعة لولي الأمر ليستمع إليها ويعتمدها.') + '</p>') + '</div><div class="wrap" style="padding-top:4px">' +
       sess.pages.map((p) => '<div class="card"><div class="pr"><div class="pn">' + ar(p.page) + '</div><div class="grow"><div style="font-weight:700">' + esc(segsText(p.segs)) + (p.partial ? ' <span class="chip y">لم تكتمل</span>' : '') + '</div><div class="btns" style="margin-top:6px">' + chips(p.summary) + '</div></div><div class="ps">' + ar(p.summary.score) + '٪</div></div><div data-tj="' + p.page + '">' + tjBlock(p, buildPages(sess.range).find((x) => x.page === p.page), false) + '</div></div>').join('') +
       '<button class="btn block" id="done" style="margin-top:8px">' + (fromLog ? 'رجوع' : 'تم') + '</button></div>';
-    sess.pages.forEach((p) => { if (!p.tj && !p.tjBusy && (p.audioPath || p.audioKey) && !p.audioDeleted) TJ.enqueue(sess.id, p.page); });
+    sess.pages.forEach((p) => { if (!p.tj && !p.tjBusy && hasAudio(p)) TJ.enqueue(sess.id, p.page); });
     $('done').onclick = goBack; if ($('rb')) $('rb').onclick = goBack;
     tjSid = sess.id;
     TJ.clear(); TJ.on((sid, page) => { if (sid !== sess.id) return; const el = app.querySelector('[data-tj="' + page + '"]'); const p = sess.pages.find((x) => x.page === page); if (el && p) el.innerHTML = tjBlock(p, buildPages(sess.range).find((x) => x.page === page), false); });
@@ -633,18 +698,26 @@
       return worker;
     }
     const run = (x, ayat) => new Promise((res, rej) => { const id = ++seq; pending[id] = { res, rej }; w().postMessage({ id, x, ayat }, [x.buffer]); });
-    async function audioOf(sess, p) {
-      if (p.audioPath) { const r = await fetch(fileSrc(p.audioPath)); return r.ok ? r.arrayBuffer() : null; }
-      if (p.audioKey || p.audio) { const b = await audioDB.get(p.audioKey || sess.id + ':' + p.page); return b ? b.arrayBuffer() : null; }
-      return null;
+    async function clipBuf(sess, p, c) {
+      if (c.path) { const r = await fetch(fileSrc(c.path)); return r.ok ? r.arrayBuffer() : null; }
+      const b = await audioDB.get(c.key || sess.id + ':' + p.page); return b ? b.arrayBuffer() : null;
+    }
+    // يلحم ملفات الصفحة صوتيًا (بفاصل صمت قصير) لتحليل التجويد مرة واحدة
+    async function samplesOf(sess, p) {
+      const parts = [];
+      for (const c of clipsOf(p)) { const b = await clipBuf(sess, p, c); if (b) parts.push(await window.Tajweed.decode(b)); }
+      if (!parts.length) return null;
+      const gap = 4800, n = parts.reduce((a, x) => a + x.length, 0) + gap * (parts.length - 1), out = new Float32Array(n);
+      let o = 0; parts.forEach((x) => { out.set(x, o); o += x.length + gap; });
+      return out;
     }
     async function analyze(sid, page) {
       const s = DB.sessions.find((x) => x.id === sid); if (!s) return;
       const p = s.pages.find((x) => x.page === page && !x.tj); if (!p || !DB.settings.tajweed || p.audioDeleted) return;
-      const buf = await audioOf(s, p); if (!buf) return;
+      if (!hasAudio(p)) return;
       p.tjBusy = true; listeners.forEach((f) => f(sid, page));
       try {
-        const x = await window.Tajweed.decode(buf);
+        const x = await samplesOf(s, p); if (!x) throw new Error('لم يُعثر على التسجيل');
         const pg = buildPages(s.range).find((y) => y.page === p.page); if (!pg) return;
         const idx = {}, cnt = {}, ayat = [], seenA = {};
         pg.wordAyah.forEach(([sa, aa], i) => { const k = sa + ':' + aa; cnt[k] = (cnt[k] || 0); idx[k + ':' + cnt[k]] = i; cnt[k]++; if (p.states[i] !== 0 && !seenA[k]) { seenA[k] = 1; ayat.push({ s: sa, a: aa }); } });
@@ -672,9 +745,9 @@
   function tjBlock(p, pg, forParent) {
     if (!DB.settings.tajweed || framed) return '';
     if (!p.tj && p.audioDeleted) return '';
-    if (!p.tj && !p.audioPath && !p.audioKey) return '<div class="tjb muted">لا يوجد تسجيل صوتي لهذه الصفحة' + (p.noAudio ? ' (' + esc(p.noAudio) + ')' : '') + '، فلا يمكن تحليل التجويد. تأكد أن «تسجيل صوت الطفل» مفعّل في الإعدادات.</div>';
+    if (!p.tj && !hasAudio(p)) return '<div class="tjb muted">لا يوجد تسجيل صوتي لهذه الصفحة' + (p.noAudio ? ' (' + esc(p.noAudio) + ')' : '') + '، فلا يمكن تحليل التجويد. تأكد أن «تسجيل صوت الطفل» مفعّل في الإعدادات.</div>';
     if (!p.tj && TJ.dead()) return '<div class="tjb muted">تعذّر تشغيل محلل التجويد على هذا الجهاز (' + esc(TJ.why()) + ').</div>';
-    if (p.tjBusy || (!p.tj && (p.audioPath || p.audioKey) && !p.audioDeleted)) return '<div class="tjb"><span class="spin"></span>جارٍ تحليل التجويد…</div>';
+    if (p.tjBusy || (!p.tj && hasAudio(p))) return '<div class="tjb"><span class="spin"></span>جارٍ تحليل التجويد…</div>';
     if (!p.tj) return '';
     if (p.tj.err) return '<div class="tjb muted">تعذّر تحليل التجويد لهذه الصفحة (' + esc(p.tj.err) + ') <button class="lnk" style="color:var(--green)" data-tjr="' + p.page + '">إعادة المحاولة</button></div>';
     if (p.tj.sim < 55) return '<div class="tjb muted">التسجيل غير واضح بما يكفي لتحليل التجويد</div>';
@@ -703,8 +776,9 @@
   function planProgress(sess) {
     if (!sess.planId) return;
     const pl = DB.plans.find((x) => x.id === sess.planId); if (!pl || pl.done) return;
-    if (!sess.pages.length || sess.pages.some((p) => p.partial || p.decision !== 'approved')) return;
     const r = sess.range; if (r.s !== pl.s || r.from !== pl.a) return;
+    const ts = targetState(sess.tkey);
+    if (!buildPages(r).every((p) => ts.done[p.page] && ts.done[p.page].decision === 'approved')) return;
     pl.history = (pl.history || []).concat([{ s: r.s, from: r.from, to: r.to, at: Date.now() }]);
     if (r.to < surahLen(r.s)) pl.a = r.to + 1;
     else { const ns = pl.dir === 'back' ? r.s - 1 : r.s + 1; if (ns < 1 || ns > 114) pl.done = true; else { pl.s = ns; pl.a = 1; } }
@@ -801,7 +875,7 @@
   }
   function recitePlan(kidId, pl) {
     const r = portionOf(pl);
-    startRecite({ kidId, range: r, mode: pl.mode || 'hidden', title: 'حفظ: ' + rangeTitle(r), planId: pl.id });
+    startRecite({ kidId, range: r, title: 'حفظ: ' + rangeTitle(r), planId: pl.id, tkey: 'plan:' + pl.id + ':' + r.s + ':' + r.from });
   }
   function newPlan() {
     const sOpts = NAMES.map((n, i) => '<option value="' + (i + 1) + '">' + ar(i + 1) + ' – ' + esc(n) + '</option>').join('');
@@ -827,7 +901,7 @@
     pickSurah((s2) => listen({ range: { kind: 'surah', from: s2 }, title: 'سورة ' + surahName(s2), back: () => kidHome(kidId), recite: () => startRecite({ kidId, range: { kind: 'surah', from: s2 }, mode: 'hidden', title: 'سورة ' + surahName(s2) }) }), true);
   }
 
-  /* ================= برنامج الحفظ والمراجعة المقترح ================= */
+  /* ================= خطة الحفظ وخطة المراجعة (منفصلتان) ================= */
   // الحفظ الجديد يُقاس بالكلمات (الصفحة ≈ ١٢٨ كلمة) حتى يصلح لأي ترتيب؛ والمراجعة بالصفحات
   const WPP = 128.2;
   let AY = null; const ORD = {};
@@ -836,7 +910,6 @@
     AY = []; Q.forEach((ayat, si) => ayat.forEach(([a, t, pg, jz]) => AY.push({ s: si + 1, a, pg, jz, w: (IML[si][a - 1] || '').split(' ').length })));
     return AY;
   }
-  // fwd: من الفاتحة للأمام. back: من الناس صعودًا (سورة سورة، والآيات بترتيبها)
   function order(dir) {
     if (ORD[dir]) return ORD[dir];
     const L = ayList(), idx = L.map((_, i) => i);
@@ -844,16 +917,24 @@
     else ORD[dir] = idx;
     return ORD[dir];
   }
-  function initialSet(pr) { const pages = new Set(pr.memPages || []), out = new Set(); ayList().forEach((x, i) => { if (pages.has(x.pg)) out.add(i); }); return out; }
-  function memSet(pr) { const m = initialSet(pr), o = order(pr.hifz.dir); for (let i = 0; i < pr.hifz.idx && i < o.length; i++) m.add(o[i]); return m; }
-  function poolPages(pr) {
-    const m = memSet(pr), tot = {}, got = {};
-    ayList().forEach((x, i) => { tot[x.pg] = (tot[x.pg] || 0) + 1; if (m.has(i)) got[x.pg] = (got[x.pg] || 0) + 1; });
+  const juzPages = (j) => [...new Set(ayList().filter((x) => x.jz === j).map((x) => x.pg))];
+  function setOfPages(pages) { const ps = new Set(pages || []), out = new Set(); ayList().forEach((x, i) => { if (ps.has(x.pg)) out.add(i); }); return out; }
+  // الآيات المحفوظة في خطة حفظ: ما كان محفوظًا قبلها + ما أتمّه فيها
+  function hifzMem(pr) { const m = setOfPages(pr.memPages), o = order(pr.hifz.dir); for (let i = 0; i < pr.hifz.idx && i < o.length; i++) m.add(o[i]); return m; }
+  function fullPages(memAyat) {
+    const tot = {}, got = {};
+    ayList().forEach((x, i) => { tot[x.pg] = (tot[x.pg] || 0) + 1; if (memAyat.has(i)) got[x.pg] = (got[x.pg] || 0) + 1; });
     return Object.keys(tot).map(Number).filter((pg) => got[pg] === tot[pg]).sort((a, b) => a - b);
   }
-  // مقدار الحفظ التالي: آيات متتالية من نفس السورة حتى يبلغ المقدار اليومي
+  const kidHifz = (kidId) => DB.programs.find((x) => x.type === 'hifz' && x.kidId === kidId && !x.stopped);
+  // صفحات المراجعة: ما حدده ولي الأمر + ما يتمّ حفظه في خطة الحفظ تلقائيًا
+  function poolPages(pr) {
+    const m = setOfPages(pr.memPages);
+    if (pr.rev.linkHifz) { const h = kidHifz(pr.kidId); if (h) hifzMem(h).forEach((i) => m.add(i)); }
+    return fullPages(m);
+  }
   function nextHifz(pr) {
-    const o = order(pr.hifz.dir), L = ayList(), init = initialSet(pr);
+    const o = order(pr.hifz.dir), L = ayList(), init = setOfPages(pr.memPages);
     let i = pr.hifz.idx;
     while (i < o.length && init.has(o[i])) i++;
     if (i >= o.length) return null;
@@ -876,11 +957,9 @@
     DB.sessions.filter((x) => x.programId === pr.id && x.submitted).forEach((x) => x.pages.forEach((p) => { if (p.decision === 'redo' && !p.redoneAt) out.push(p.page); }));
     return [...new Set(out)];
   }
-  // بعد تسليم ورد البرنامج كاملًا ينتقل البرنامج تلقائيًا
+  // اكتمل ورد الخطة (في جلسة أو أكثر): ننتقل تلقائيًا
   function programAdvance(sess) {
     const pr = DB.programs.find((x) => x.id === sess.programId); if (!pr) return;
-    const full = sess.pages.length && !sess.pages.some((p) => p.partial) && sess.pages.length >= buildPages(sess.range).length;
-    if (!full) return;
     if (sess.part === 'hifz') { pr.hifz.idx = sess.portionEnd + 1; pr.hifz.lastDate = today(); pr.hifz.done = (pr.hifz.done || 0) + 1; }
     else if (sess.part === 'rev') {
       const last = Math.max(...sess.range.pages); pr.rev.lastDate = today();
@@ -891,87 +970,123 @@
     }
   }
   const fmtPages = (n) => { const w = Math.floor(n), f = n - w; const fr = f >= 0.7 ? 'ثلاثة أرباع' : f >= 0.45 ? 'نصف' : f >= 0.2 ? 'ربع' : ''; if (!w) return fr ? fr + ' صفحة' : 'صفحة'; return (w === 1 ? 'صفحة' : w === 2 ? 'صفحتان' : ar(w) + ' صفحات') + (fr ? ' و' + fr : ''); };
+  const doneMark = (t) => '<b>' + ic('check', ' style="width:16px;height:16px;vertical-align:-3px;color:#17835f"') + ' ' + t + '</b>';
+  const hifzKey = (pr, h) => 'prh:' + pr.id + ':' + h.start;
+  const revKey = (pr, r) => 'prr:' + pr.id + ':' + r.range.pages.join('-');
+
   function programCard(pr, forKid) {
-    const kid = kidById(pr.kidId), memPages = poolPages(pr).length, pctQ = Math.round((memPages / 604) * 100);
-    const h = pr.hifz.on ? nextHifz(pr) : null, r = pr.rev.on ? nextRev(pr) : null, redo = redoPages(pr);
-    const active = isActiveDay(pr);
-    let body = '';
+    const kid = kidById(pr.kidId), active = isActiveDay(pr), redo = redoPages(pr);
     if (forKid) {
-      if (!active) body += '<p class="note">اليوم إجازة من البرنامج. يمكنك المراجعة الحرة إن شئت.</p>';
+      let body = '';
       if (redo.length) body += '<div class="pcard red"><div class="row"><div class="grow"><b>مطلوب إعادة</b><div class="sub">' + ar(redo.length) + ' صفحة طلب ولي أمرك إعادتها</div></div><button class="btn sm" data-prd="' + pr.id + '">' + ic('mic', ' style="width:18px;height:18px"') + 'أعد</button></div></div>';
-      if (pr.hifz.on && active) {
-        body += '<div class="pcard"><div class="sub">الحفظ الجديد</div>';
-        if (!h) body += '<b>أتممت الحفظ، بارك الله فيك</b>';
-        else if (pr.hifz.lastDate === today()) body += '<b>' + ic('check', ' style="width:16px;height:16px;vertical-align:-3px;color:#17835f"') + ' أتممت حفظ اليوم</b><div class="sub">غدًا: ' + esc(rangeTitle(h.range)) + '</div>';
-        else body += '<h3>' + esc(rangeTitle(h.range)) + '</h3>' + stepsHTML('prh', pr.hifz, 'سمِّعه من الحفظ', false);
-        body += '</div>';
-      }
-      if (pr.rev.on && active) {
-        body += '<div class="pcard"><div class="sub">المراجعة · الدورة ' + ar(pr.rev.cycle || 1) + '</div>';
+      if (pr.type === 'hifz') {
+        const h = nextHifz(pr);
+        body += '<div class="sub">الحفظ الجديد</div>';
+        if (!h) body += doneMark('أتممت الحفظ، بارك الله فيك');
+        else if (!active) body += '<p class="sub">اليوم إجازة من الحفظ الجديد.</p>';
+        else if (pr.hifz.lastDate === today()) body += doneMark('أتممت حفظ اليوم') + '<div class="sub">غدًا: ' + esc(rangeTitle(nextHifz(pr) ? nextHifz(pr).range : h.range)) + '</div>';
+        else body += '<h3>' + esc(rangeTitle(h.range)) + '</h3>' + stepsHTML('prh', pr.hifz, 'سمِّعه من الحفظ', false, hasPartial(hifzKey(pr, h)));
+      } else {
+        const r = nextRev(pr);
+        body += '<div class="sub">المراجعة · الدورة ' + ar(pr.rev.cycle || 1) + '</div>';
         if (!r) body += '<b>تبدأ المراجعة بعد أن تحفظ أول صفحة كاملة</b>';
-        else if (pr.rev.lastDate === today()) body += '<b>' + ic('check', ' style="width:16px;height:16px;vertical-align:-3px;color:#17835f"') + ' أتممت مراجعة اليوم</b>';
-        else body += '<div class="row"><div class="grow"><h3>' + esc(rangeTitle(r.range)) + '</h3><div class="sub">' + esc(rangeSpan(r.range)) + '</div></div><button class="btn sm" data-prr="' + pr.id + '">' + ic('mic', ' style="width:18px;height:18px"') + 'سمِّع</button></div>';
-        body += '</div>';
+        else if (!active) body += '<p class="sub">اليوم إجازة من المراجعة.</p>';
+        else if (pr.rev.lastDate === today()) body += doneMark('أتممت مراجعة اليوم');
+        else { const cont = hasPartial(revKey(pr, r)); body += '<div class="row"><div class="grow"><h3>' + esc(rangeTitle(r.range)) + '</h3><div class="sub">' + esc(rangeSpan(r.range)) + '</div></div><button class="btn sm" data-prr="' + pr.id + '">' + ic('mic', ' style="width:18px;height:18px"') + (cont ? 'أكمل' : 'سمِّع') + '</button></div>' + (cont ? '<p class="sub" style="margin:6px 0 0">بدأت هذه المراجعة، وستكمل من حيث توقفت.</p>' : ''); }
       }
       return '<div class="card plan">' + body + '</div>';
     }
-    const left = h ? order(pr.hifz.dir).length - h.start : 0;
-    const leftW = h ? order(pr.hifz.dir).slice(h.start).reduce((a, i) => a + ayList()[i].w, 0) : 0;
-    const daysW = (pr.days || []).length || 7, weeks = pr.hifz.per ? leftW / WPP / pr.hifz.per / daysW : 0;
-    return '<div class="card plan"><div class="row">' + avatar(kid, 'sm') + '<div class="grow"><h3>' + esc(kid ? kid.name : '') + '</h3><div class="sub">يحفظ ' + ar(memPages) + ' صفحة (' + ar(pctQ) + '٪ من المصحف) · ' + ar(daysW) + ' أيام أسبوعيًا</div></div></div>' +
-      '<div class="mini"><i class="ok" style="width:' + pctQ + '%"></i></div>' +
-      (pr.hifz.on ? '<div class="pline"><b>الحفظ:</b> ' + fmtPages(pr.hifz.per) + ' يوميًا · التالي: ' + esc(h ? rangeTitle(h.range) : 'اكتمل') + (h && weeks ? ' · الختم بعد نحو ' + ar(Math.ceil(weeks / 4.35)) + ' شهرًا' : '') + '</div>' : '') +
-      (pr.rev.on ? '<div class="pline"><b>المراجعة:</b> ' + ar(Math.round(pr.rev.per)) + ' صفحات يوميًا (الدورة ' + ar(pr.rev.cycle || 1) + ') · تزيد ' + ar(Math.round(pr.rev.growth * 100)) + '٪ بعد كل دورة حتى ' + ar(pr.rev.max) + ' صفحة' + (r ? ' · التالي: ' + esc(rangeTitle(r.range)) : '') + '</div>' : '') +
+    const daysW = (pr.days || []).length || 7;
+    if (pr.type === 'hifz') {
+      const h = nextHifz(pr), memP = fullPages(hifzMem(pr)).length, pctQ = Math.round((memP / 604) * 100);
+      const leftW = h ? order(pr.hifz.dir).slice(h.start).reduce((a, i) => a + ayList()[i].w, 0) : 0, weeks = leftW / WPP / pr.hifz.per / daysW;
+      return '<div class="card plan"><div class="row">' + avatar(kid, 'sm') + '<div class="grow"><h3>خطة حفظ · ' + esc(kid ? kid.name : '') + '</h3><div class="sub">يحفظ ' + ar(memP) + ' صفحة (' + ar(pctQ) + '٪ من المصحف) · ' + ar(daysW) + ' أيام أسبوعيًا</div></div></div>' +
+        '<div class="mini"><i class="ok" style="width:' + pctQ + '%"></i></div><div class="pline">' + fmtPages(pr.hifz.per) + ' يوميًا · التالي: ' + esc(h ? rangeTitle(h.range) : 'اكتمل') + (h ? ' · الختم بعد نحو ' + ar(Math.ceil(weeks / 4.35)) + ' شهرًا' : '') + '</div>' +
+        '<div class="pline sub">قبل التسميع: ' + (pr.hifz.reqListen ? 'استماع ' + ar(pr.hifz.reqListen) : 'بلا استماع') + ' · ' + (pr.hifz.reqRead ? 'قراءة نظرًا ' + ar(pr.hifz.reqRead) : 'بلا قراءة') + '</div>' +
+        (redo.length ? '<div class="pline" style="color:var(--red)">مطلوب إعادة ' + ar(redo.length) + ' صفحة</div>' : '') +
+        '<div class="btns" style="margin-top:10px"><button class="btn sm line" data-prstop="' + pr.id + '">إيقاف الخطة</button></div></div>';
+    }
+    const r = nextRev(pr), pool = poolPages(pr).length;
+    return '<div class="card plan"><div class="row">' + avatar(kid, 'sm') + '<div class="grow"><h3>خطة مراجعة · ' + esc(kid ? kid.name : '') + '</h3><div class="sub">يراجع ' + ar(pool) + ' صفحة · ' + ar(daysW) + ' أيام أسبوعيًا' + (pr.rev.linkHifz ? ' · يضاف إليها ما يحفظه' : '') + '</div></div></div>' +
+      '<div class="pline">' + ar(Math.round(pr.rev.per)) + ' صفحات يوميًا (الدورة ' + ar(pr.rev.cycle || 1) + ') · تزيد ' + ar(Math.round(pr.rev.growth * 100)) + '٪ بعد كل دورة حتى ' + ar(pr.rev.max) + ' صفحة' + (r ? ' · التالي: ' + esc(rangeTitle(r.range)) : '') + '</div>' +
       (redo.length ? '<div class="pline" style="color:var(--red)">مطلوب إعادة ' + ar(redo.length) + ' صفحة</div>' : '') +
-      '<div class="btns" style="margin-top:10px"><button class="btn sm line" data-prstop="' + pr.id + '">إيقاف البرنامج</button></div></div>';
+      '<div class="btns" style="margin-top:10px"><button class="btn sm line" data-prstop="' + pr.id + '">إيقاف الخطة</button></div></div>';
   }
 
-  // معالج إعداد البرنامج: ولي الأمر يُدخل ما يحفظه الابن وهدفه، والتطبيق يقترح الورد
-  function programWizard() {
-    const st = { kid: DB.kids[0].id, mem: new Set(), dir: 'back', days: 6, goal: 12, per: null, rev: 10, growth: 0.2, max: 20, rl: 3, rr: 3, hifz: true, revOn: true };
-    const JUZ = Array.from({ length: 30 }, (_, i) => i + 1);
-    const juzPages = (j) => [...new Set(ayList().filter((x) => x.jz === j).map((x) => x.pg))];
-    const segBtns = (id, vals, cur, lab) => '<div class="seg wrap" id="' + id + '">' + vals.map((v) => '<button data-v="' + v + '"' + (v === cur ? ' class="on"' : '') + '>' + lab(v) + '</button>').join('') + '</div>';
-    openModal('<h2>برنامج حفظ ومراجعة مقترح</h2>' +
-      '<div class="field"><label>الابن</label><select id="wK">' + DB.kids.map((k) => '<option value="' + k.id + '">' + esc(k.name) + '</option>').join('') + '</select></div>' +
-      '<div class="field"><label>ماذا يحفظ الآن؟ (اضغط على الأجزاء التي يحفظها)</label><div class="juz" id="wJ">' + JUZ.map((j) => '<button data-j="' + j + '">' + ar(j) + '</button>').join('') + '</div><div class="sub" id="wJs" style="margin-top:6px"></div></div>' +
+  const segBtns = (id, vals, cur, lab) => '<div class="seg wrap" id="' + id + '">' + vals.map((v) => '<button data-v="' + v + '"' + (v === cur ? ' class="on"' : '') + '>' + lab(v) + '</button>').join('') + '</div>';
+  const juzPicker = () => '<div class="juz" id="wJ">' + Array.from({ length: 30 }, (_, i) => '<button data-j="' + (i + 1) + '">' + ar(i + 1) + '</button>').join('') + '</div><div class="sub" id="wJs" style="margin-top:6px"></div>';
+  const daysOff = (n) => (n === 7 ? [] : n === 6 ? [5] : [5, 6]);
+  function wizardBase(sh, st, sum) {
+    const bind = (id, key, after) => sh.querySelectorAll('#' + id + ' button').forEach((b) => (b.onclick = () => { const v = b.dataset.v; st[key] = isNaN(+v) ? v : +v; sh.querySelectorAll('#' + id + ' button').forEach((x) => x.classList.toggle('on', x === b)); if (after) after(); sum(); }));
+    sh.querySelectorAll('#wJ button').forEach((b) => { b.classList.toggle('on', st.mem.has(+b.dataset.j)); b.onclick = () => { const j = +b.dataset.j; if (st.mem.has(j)) st.mem.delete(j); else st.mem.add(j); b.classList.toggle('on', st.mem.has(j)); sum(); }; });
+    $('wK').onchange = () => { st.kid = $('wK').value; sum(); };
+    return bind;
+  }
+  const memPagesOf = (st) => { const s = new Set(); st.mem.forEach((j) => juzPages(j).forEach((p) => s.add(p))); return [...s].sort((a, b) => a - b); };
+
+  // خطة الحفظ: ما يحفظه الآن، اتجاه الحفظ، ومدة الختم ← الورد اليومي
+  function hifzWizard() {
+    const st = { kid: DB.kids[0].id, mem: new Set(), dir: 'back', days: 6, goal: 12, per: null, rl: 3, rr: 3 };
+    openModal('<h2>خطة حفظ</h2><div class="field"><label>الابن</label><select id="wK">' + DB.kids.map((k) => '<option value="' + k.id + '">' + esc(k.name) + '</option>').join('') + '</select></div>' +
+      '<div class="field"><label>ماذا يحفظ الآن؟ (لن تُكرَّر في الحفظ الجديد)</label>' + juzPicker() + '</div>' +
       '<div class="field"><label>يبدأ الحفظ الجديد</label>' + segBtns('wDir', ['back', 'fwd'], st.dir, (v) => (v === 'back' ? 'من الناس صعودًا' : 'من الفاتحة للأمام')) + '</div>' +
-      '<div class="field"><label>أيام البرنامج في الأسبوع</label>' + segBtns('wD', [5, 6, 7], st.days, (v) => ar(v) + ' أيام') + '<div class="sub" style="margin-top:4px">الإجازة: الجمعة' + '<span id="wOff"></span></div></div>' +
-      '<div class="field"><label>يريد أن يختم الحفظ خلال</label>' + segBtns('wG', [6, 12, 24, 36, 60], st.goal, (v) => (v < 12 ? ar(v) + ' أشهر' : v === 12 ? 'سنة' : v === 24 ? 'سنتين' : ar(v / 12) + ' سنوات')) + '</div>' +
-      '<div class="field"><label>أو اختر مقدار الحفظ اليومي مباشرة</label>' + segBtns('wP', [0.25, 0.5, 1, 1.5, 2], st.per, fmtPages) + '</div>' +
-      '<div class="field"><label>المراجعة: تبدأ بكم صفحة يوميًا؟</label>' + segBtns('wR', [5, 10, 15, 20], st.rev, (v) => ar(v)) + '</div>' +
-      '<div class="two"><div class="field"><label>زيادة بعد كل دورة</label>' + segBtns('wGr', [0, 0.1, 0.2, 0.3], st.growth, (v) => (v ? ar(v * 100) + '٪' : 'لا')) + '</div><div class="field"><label>حد أقصى يوميًا</label>' + segBtns('wM', [10, 20, 30, 40], st.max, (v) => ar(v)) + '</div></div>' +
+      '<div class="field"><label>أيام الحفظ في الأسبوع</label>' + segBtns('wD', [5, 6, 7], st.days, (v) => ar(v) + ' أيام' + (v === 6 ? ' (عدا الجمعة)' : v === 5 ? ' (عدا الجمعة والسبت)' : '')) + '</div>' +
+      '<div class="field"><label>يختم الحفظ خلال</label>' + segBtns('wG', [6, 12, 24, 36, 60], st.goal, (v) => (v < 12 ? ar(v) + ' أشهر' : v === 12 ? 'سنة' : v === 24 ? 'سنتين' : ar(v / 12) + ' سنوات')) + '</div>' +
+      '<div class="field"><label>أو اختر مقدار الحفظ اليومي</label>' + segBtns('wP', [0.25, 0.5, 1, 1.5, 2], st.per, fmtPages) + '</div>' +
       '<div class="field"><label>قبل تسميع الحفظ الجديد</label><div class="two"><div>' + segBtns('wRl', [0, 1, 3, 5], st.rl, (v) => (v ? 'يستمع ' + ar(v) : 'بلا استماع')) + '</div><div>' + segBtns('wRr', [0, 1, 3, 5], st.rr, (v) => (v ? 'يقرأ ' + ar(v) : 'بلا قراءة')) + '</div></div></div>' +
-      '<div class="note" id="wSum"></div><button class="btn block" id="wOk" style="margin-top:12px">اعتماد البرنامج</button>', (sh) => {
+      '<div class="note" id="wSum"></div><button class="btn block" id="wOk" style="margin-top:12px">اعتماد خطة الحفظ</button>', (sh) => {
       const sum = () => {
-        const memP = new Set(); st.mem.forEach((j) => juzPages(j).forEach((p) => memP.add(p)));
-        $('wJs').textContent = st.mem.size ? 'يحفظ ' + ar(st.mem.size) + ' جزءًا (' + ar(memP.size) + ' صفحة)' : 'لم يبدأ الحفظ بعد';
-        const tmp = { memPages: [...memP], hifz: { dir: st.dir, idx: 0, per: 1 } };
-        const init = initialSet(tmp), leftW = order(st.dir).filter((i) => !init.has(i)).reduce((a, i) => a + ayList()[i].w, 0), leftP = leftW / WPP;
-        const studyDays = st.goal * 4.35 * st.days;
-        const per = st.per || Math.max(0.25, Math.round((leftP / studyDays) * 4) / 4);
+        const mp = memPagesOf(st), init = setOfPages(mp);
+        $('wJs').textContent = st.mem.size ? 'يحفظ ' + ar(st.mem.size) + ' جزءًا (' + ar(mp.length) + ' صفحة)' : 'لم يبدأ الحفظ بعد';
+        const leftP = order(st.dir).filter((i) => !init.has(i)).reduce((a, i) => a + ayList()[i].w, 0) / WPP;
+        const per = st.per || Math.max(0.25, Math.round((leftP / (st.goal * 4.35 * st.days)) * 4) / 4);
         st.perUsed = per;
-        const months = leftP / per / st.days / 4.35;
-        const cyc = memP.size ? Math.ceil(memP.size / st.rev) : 0;
-        $('wSum').innerHTML = '<b>المقترح:</b> حفظ ' + fmtPages(per) + ' يوميًا، ' + ar(st.days) + ' أيام في الأسبوع؛ يبقى ' + ar(Math.round(leftP)) + ' صفحة، فيختم بعد نحو <b>' + ar(Math.ceil(months)) + ' شهرًا</b>.<br>' +
-          (memP.size ? '<b>المراجعة:</b> ' + ar(st.rev) + ' صفحات يوميًا، فتتم الدورة الأولى على ' + ar(memP.size) + ' صفحة في ' + ar(cyc) + ' يومًا، ثم يزيد الورد ' + (st.growth ? ar(st.growth * 100) + '٪ بعد كل دورة حتى ' + ar(st.max) + ' صفحة' : 'كما هو') + '. وكل صفحة يتمّ حفظها تدخل المراجعة تلقائيًا.' : '<b>المراجعة:</b> تبدأ تلقائيًا مع أول صفحة يحفظها.');
+        $('wSum').innerHTML = leftP < 1 ? 'يحفظ القرآن كاملًا؛ يكفيه خطة مراجعة.' : '<b>المقترح:</b> حفظ ' + fmtPages(per) + ' يوميًا، ' + ar(st.days) + ' أيام في الأسبوع؛ يبقى ' + ar(Math.round(leftP)) + ' صفحة، فيختم بعد نحو <b>' + ar(Math.ceil(leftP / per / st.days / 4.35)) + ' شهرًا</b>.';
       };
-      const bind = (id, key, after) => sh.querySelectorAll('#' + id + ' button').forEach((b) => (b.onclick = () => { const v = b.dataset.v; st[key] = isNaN(+v) ? v : +v; sh.querySelectorAll('#' + id + ' button').forEach((x) => x.classList.toggle('on', x === b)); if (after) after(); sum(); }));
-      bind('wDir', 'dir'); bind('wD', 'days', () => ($('wOff').textContent = st.days === 5 ? ' والسبت' : st.days === 7 ? '' : '')); bind('wR', 'rev'); bind('wGr', 'growth'); bind('wM', 'max'); bind('wRl', 'rl'); bind('wRr', 'rr');
+      const bind = wizardBase(sh, st, sum);
+      bind('wDir', 'dir'); bind('wD', 'days'); bind('wRl', 'rl'); bind('wRr', 'rr');
       bind('wG', 'goal', () => { st.per = null; sh.querySelectorAll('#wP button').forEach((x) => x.classList.remove('on')); });
       bind('wP', 'per', () => sh.querySelectorAll('#wG button').forEach((x) => x.classList.remove('on')));
-      $('wOff').textContent = ' ';
-      sh.querySelectorAll('#wJ button').forEach((b) => (b.onclick = () => { const j = +b.dataset.j; if (st.mem.has(j)) st.mem.delete(j); else st.mem.add(j); b.classList.toggle('on', st.mem.has(j)); sum(); }));
-      $('wK').onchange = () => (st.kid = $('wK').value);
       sum();
       $('wOk').onclick = () => {
-        const memP = new Set(); st.mem.forEach((j) => juzPages(j).forEach((p) => memP.add(p)));
-        const off = st.days === 7 ? [] : st.days === 6 ? [5] : [5, 6];
-        DB.programs = DB.programs.filter((x) => !(x.kidId === st.kid && !x.stopped));
-        DB.programs.push({ id: uid(), kidId: st.kid, createdAt: Date.now(), memPages: [...memP].sort((a, b) => a - b), days: [0, 1, 2, 3, 4, 5, 6].filter((d) => !off.includes(d)),
-          hifz: { on: true, dir: st.dir, idx: 0, per: st.perUsed, reqListen: st.rl, reqRead: st.rr },
-          rev: { on: true, per: st.rev, growth: st.growth, max: st.max, next: 0, cycle: 1 } });
-        save(); closeModal(); toast('تم اعتماد البرنامج'); parent('hifz');
+        DB.programs.forEach((x) => { if (x.type === 'hifz' && x.kidId === st.kid && !x.stopped) x.stopped = true; });
+        DB.programs.push({ id: uid(), type: 'hifz', kidId: st.kid, createdAt: Date.now(), memPages: memPagesOf(st), days: [0, 1, 2, 3, 4, 5, 6].filter((d) => !daysOff(st.days).includes(d)),
+          hifz: { dir: st.dir, idx: 0, per: st.perUsed, reqListen: st.rl, reqRead: st.rr } });
+        save(); closeModal(); toast('تم اعتماد خطة الحفظ'); parent('hifz');
+      };
+    });
+  }
+
+  // خطة المراجعة: المحفوظ، وورد يومي يزيد بعد كل دورة
+  function revWizard() {
+    const st = { kid: DB.kids[0].id, mem: new Set(), days: 7, rev: 10, growth: 0.2, max: 20, link: true };
+    const prefill = () => { st.mem = new Set(); const h = kidHifz(st.kid); if (h) { const fp = new Set(fullPages(hifzMem(h))); for (let j = 1; j <= 30; j++) if (juzPages(j).every((p) => fp.has(p))) st.mem.add(j); } };
+    prefill();
+    openModal('<h2>خطة مراجعة</h2><div class="field"><label>الابن</label><select id="wK">' + DB.kids.map((k) => '<option value="' + k.id + '">' + esc(k.name) + '</option>').join('') + '</select></div>' +
+      '<div class="field"><label>ما الذي يراجعه؟ (الأجزاء التي يحفظها)</label>' + juzPicker() + '</div>' +
+      '<div class="field"><label>يبدأ بكم صفحة يوميًا؟</label>' + segBtns('wR', [5, 10, 15, 20], st.rev, (v) => ar(v)) + '</div>' +
+      '<div class="two"><div class="field"><label>زيادة بعد كل دورة</label>' + segBtns('wGr', [0, 0.1, 0.2, 0.3], st.growth, (v) => (v ? ar(v * 100) + '٪' : 'لا')) + '</div><div class="field"><label>حد أقصى يوميًا</label>' + segBtns('wM', [10, 20, 30, 40], st.max, (v) => ar(v)) + '</div></div>' +
+      '<div class="field"><label>أيام المراجعة في الأسبوع</label>' + segBtns('wD', [5, 6, 7], st.days, (v) => ar(v) + ' أيام') + '</div>' +
+      '<div class="field"><label>ما يحفظه في خطة الحفظ</label>' + segBtns('wL', ['1', '0'], '1', (v) => (v === '1' ? 'يدخل المراجعة تلقائيًا' : 'لا يدخل')) + '</div>' +
+      '<div class="note" id="wSum"></div><button class="btn block" id="wOk" style="margin-top:12px">اعتماد خطة المراجعة</button>', (sh) => {
+      const sum = () => {
+        const n = memPagesOf(st).length;
+        $('wJs').textContent = st.mem.size ? ar(st.mem.size) + ' جزءًا (' + ar(n) + ' صفحة)' : 'لم تحدد أجزاء';
+        let per = st.rev, left = n, days = 0, cyc = 0;
+        const lines = [];
+        while (n && cyc < 4) { const d = Math.ceil(left / Math.round(per)); days += d; cyc++; lines.push('الدورة ' + ar(cyc) + ': ' + ar(Math.round(per)) + ' صفحات يوميًا ← ' + ar(d) + ' يومًا'); per = Math.min(st.max, per * (1 + st.growth)); }
+        $('wSum').innerHTML = n ? '<b>المقترح:</b> يراجع ' + ar(n) + ' صفحة<br>' + lines.join('<br>') + (st.link ? '<br>وكل صفحة يتمّ حفظها تدخل المراجعة تلقائيًا.' : '') : 'اختر الأجزاء التي يحفظها، أو اترك الربط بخطة الحفظ لتبدأ المراجعة مع أول صفحة يحفظها.';
+      };
+      const bind = wizardBase(sh, st, sum);
+      bind('wR', 'rev'); bind('wGr', 'growth'); bind('wM', 'max'); bind('wD', 'days');
+      sh.querySelectorAll('#wL button').forEach((b) => (b.onclick = () => { st.link = b.dataset.v === '1'; sh.querySelectorAll('#wL button').forEach((x) => x.classList.toggle('on', x === b)); sum(); }));
+      $('wK').onchange = () => { st.kid = $('wK').value; prefill(); sh.querySelectorAll('#wJ button').forEach((b) => b.classList.toggle('on', st.mem.has(+b.dataset.j))); sum(); };
+      sum();
+      $('wOk').onclick = () => {
+        DB.programs.forEach((x) => { if (x.type === 'rev' && x.kidId === st.kid && !x.stopped) x.stopped = true; });
+        DB.programs.push({ id: uid(), type: 'rev', kidId: st.kid, createdAt: Date.now(), memPages: memPagesOf(st), days: [0, 1, 2, 3, 4, 5, 6].filter((d) => !daysOff(st.days).includes(d)),
+          rev: { per: st.rev, growth: st.growth, max: st.max, next: 0, cycle: 1, linkHifz: st.link } });
+        save(); closeModal(); toast('تم اعتماد خطة المراجعة'); parent('hifz');
       };
     });
   }
@@ -1036,7 +1151,7 @@
       let open = false;
       const draw = () => {
         c.innerHTML = '<div class="pr"><div class="pn">' + ar(p.page) + '</div><div class="grow"><div style="font-weight:700">' + esc(segsText(p.segs)) + (p.partial ? ' <span class="chip y">لم تكتمل</span>' : '') + '</div><div class="btns" style="margin-top:6px">' + chips(p.summary) + '</div></div><div class="ps">' + ar(p.summary.score) + '٪</div></div>' +
-          (p.audioDeleted ? '<p class="note" style="margin:12px 0 0">حُذف التسجيل الصوتي، والنتيجة محفوظة.</p>' : p.audioPath || p.audioKey || p.audio ? '<audio controls preload="metadata"></audio><button class="lnk" data-del>حذف التسجيل فقط</button>' : '<p class="note" style="margin:12px 0 0">لا يوجد تسجيل صوتي لهذه الصفحة</p>') +
+          (p.audioDeleted ? '<p class="note" style="margin:12px 0 0">حُذف التسجيل الصوتي، والنتيجة محفوظة.</p>' : hasAudio(p) ? clipsOf(p).map((cl, k) => '<div class="clip">' + (clipsOf(p).length > 1 ? '<div class="sub">' + (cl.label ? esc(cl.label) : 'تسجيل ' + ar(k + 1)) + '</div>' : '') + '<audio controls preload="metadata" data-k="' + k + '"></audio></div>').join('') + (p.resumed ? '<div class="sub">قُرئت هذه الصفحة على أكثر من جلسة</div>' : '') + '<button class="lnk" data-del>حذف التسجيل فقط</button>' : '<p class="note" style="margin:12px 0 0">لا يوجد تسجيل صوتي لهذه الصفحة</p>') +
           '<div data-tj>' + tjBlock(p, pg, true) + '</div>' +
           '<details' + (open ? ' open' : '') + '><summary>' + ic('book', ' style="width:18px;height:18px"') + 'عرض الصفحة بالكلمات</summary><div class="quran rv">' + (pg ? pageHTML(pg, p.states, p.extra) : '') + '</div></details>' +
           '<div class="btns" style="margin-top:12px">' + (p.decision === 'approved' ? '<span class="chip g">' + ic('check', ' style="width:14px;height:14px"') + 'معتمدة</span><button class="btn sm line" data-d="">تراجع</button>'
@@ -1047,17 +1162,17 @@
         c.querySelectorAll('.rv .w').forEach((w) => (w.onclick = () => wordSheet(p, +w.dataset.i, pg, () => { recalc(p); save(); open = true; draw(); })));
         const del = c.querySelector('[data-del]'); if (del) del.onclick = () => { deleteAudio(s, p); save(); draw(); };
         if (p.tj && p.tj.notes) { const marks = new Set((DB.settings.tjSoft ? p.tj.notes : TJ.hard(p)).map((n) => n.w)); c.querySelectorAll('.rv .w').forEach((w) => { if (marks.has(+w.dataset.i)) w.classList.add('tj'); }); }
-        const a = c.querySelector('audio');
-        if (a) {
-          if (p.audioPath) a.src = fileSrc(p.audioPath);
-          else audioDB.get(p.audioKey || s.id + ':' + p.page).then((b) => { if (b) a.src = URL.createObjectURL(b); else a.outerHTML = '<p class="note" style="margin:12px 0 0">التسجيل غير موجود على هذا الجهاز</p>'; });
-        }
+        c.querySelectorAll('audio').forEach((a) => {
+          const cl = clipsOf(p)[+a.dataset.k]; if (!cl) return;
+          if (cl.path) a.src = fileSrc(cl.path);
+          else audioDB.get(cl.key || s.id + ':' + p.page).then((b) => { if (b) a.src = URL.createObjectURL(b); else a.outerHTML = '<p class="note" style="margin:12px 0 0">التسجيل غير موجود على هذا الجهاز</p>'; });
+        });
       };
       draw();
     });
     tjSid = s.id;
     TJ.clear(); TJ.on((sid, page) => { if (sid !== s.id) return; const p = s.pages.find((x) => x.page === page); const idx = s.pages.indexOf(p); const card = $('pl').children[idx]; const el = card && card.querySelector('[data-tj]'); if (el) el.innerHTML = tjBlock(p, all.find((x) => x.page === page), true); });
-    s.pages.forEach((p) => { if (!p.tj && !p.tjBusy && (p.audioPath || p.audioKey) && !p.audioDeleted) TJ.enqueue(s.id, p.page); });
+    s.pages.forEach((p) => { if (!p.tj && !p.tjBusy && hasAudio(p)) TJ.enqueue(s.id, p.page); });
     $('apAll').onclick = () => { s.pages.forEach((p) => { if (!p.decision) { p.decision = 'approved'; if (DB.settings.autoDel) deleteAudio(s, p); } }); planProgress(s); save(); toast('تم اعتماد الصفحات'); review(id); };
     DB.notes.forEach((n) => { if (n.sessionId === id) n.read = true; }); save();
   }
@@ -1075,10 +1190,10 @@
   }
   // يحذف الصوت فقط ويُبقي النتيجة
   function deleteAudio(s, p) {
-    if (p.audioPath && Nat) Nat.deleteClip({ path: p.audioPath }).catch(() => {});
-    else audioDB.del(p.audioKey || s.id + ':' + p.page);
-    if (p.audioPath || p.audioKey || p.audio) p.audioDeleted = true;
-    delete p.audioPath; delete p.audioKey; delete p.audio;
+    const had = clipsOf(p);
+    had.forEach((cl) => { if (cl.path && Nat) Nat.deleteClip({ path: cl.path }).catch(() => {}); else audioDB.del(cl.key || s.id + ':' + p.page); });
+    if (had.length) p.audioDeleted = true;
+    delete p.audioPath; delete p.audioKey; delete p.audio; delete p.clips;
   }
   function tPlan(el) {
     if (!DB.kids.length) { el.innerHTML = '<div class="card empty" style="margin-top:10px">' + ic('users') + '<div>أضف ابنًا أولًا من تبويب «الأبناء»</div></div>'; return; }
@@ -1098,12 +1213,12 @@
     if (!DB.kids.length) { el.innerHTML = '<div class="card empty" style="margin-top:10px">' + ic('users') + '<div>أضف ابنًا أولًا من تبويب «الأبناء»</div></div>'; return; }
     const plans = DB.plans.filter((x) => !x.stopped);
     const progs = DB.programs.filter((x) => !x.stopped);
-    el.innerHTML = '<button class="btn block" id="newPr" style="margin-top:6px">' + ic('star') + 'برنامج حفظ ومراجعة مقترح</button>' +
-      (progs.length ? '<div class="h2">البرامج</div>' + progs.map((x) => programCard(x, false)).join('') : '<p class="note" style="margin-top:10px">أدخل ما يحفظه الابن الآن ومدة الختم التي تريدها، ويقترح التطبيق ورد الحفظ اليومي وورد المراجعة الذي يزيد تلقائيًا بعد كل دورة.</p>') +
+    el.innerHTML = '<div class="two" style="margin-top:6px"><button class="btn gold" id="newH">' + ic('plus') + 'خطة حفظ</button><button class="btn" id="newR">' + ic('plus') + 'خطة مراجعة</button></div>' +
+      (progs.length ? '<div class="h2">الخطط الحالية</div>' + progs.map((x) => programCard(x, false)).join('') : '<p class="note" style="margin-top:10px"><b>خطة الحفظ:</b> أدخل ما يحفظه الابن ومدة الختم، ويقترح التطبيق الورد اليومي.<br><b>خطة المراجعة:</b> حدد ما يحفظه، فيراجعه تدريجيًا بورد يزيد بعد كل دورة. من أتمّ الحفظ تكفيه خطة المراجعة.</p>') +
       '<button class="btn soft block" id="newP" style="margin-top:14px">' + ic('plus') + 'خطة حفظ بسيطة (آيات يوميًا)</button><div class="h2">خطط الحفظ البسيطة</div>' +
       (plans.map((x) => planCard(x, false)).join('') || '<div class="card empty">' + ic('book') + '<div>لا توجد خطط حفظ بعد. حدّد للابن من أين يبدأ وكم آية يحفظ كل يوم، وكم مرة يستمع ويقرأ قبل التسميع.</div></div>');
     $('newP').onclick = newPlan;
-    $('newPr').onclick = programWizard;
+    $('newH').onclick = hifzWizard; $('newR').onclick = revWizard;
     el.querySelectorAll('[data-pdel]').forEach((b) => (b.onclick = () => { DB.plans.find((x) => x.id === b.dataset.pdel).stopped = true; save(); parent('hifz'); }));
     el.querySelectorAll('[data-prstop]').forEach((b) => (b.onclick = () => { DB.programs.find((x) => x.id === b.dataset.prstop).stopped = true; save(); parent('hifz'); }));
   }
@@ -1147,7 +1262,7 @@
       openModal('<h2>حذف ' + esc(k.name) + '؟</h2><p class="note warn">سيُحذف الابن وكل أوراده وتسجيلاته من هذا الجهاز.</p><div class="btns"><button class="btn red" id="yes">حذف</button><button class="btn line" id="no">إلغاء</button></div>', () => {
         $('no').onclick = closeModal;
         $('yes').onclick = () => {
-          DB.sessions.filter((s) => s.kidId === k.id).forEach((s) => s.pages.forEach((p) => { if (p.audioPath && Nat) Nat.deleteClip({ path: p.audioPath }).catch(() => {}); else audioDB.del(p.audioKey || s.id + ':' + p.page); }));
+          DB.sessions.filter((s) => s.kidId === k.id).forEach((s) => s.pages.forEach((p) => deleteAudio(s, p)));
           DB.sessions = DB.sessions.filter((s) => s.kidId !== k.id); DB.assignments = DB.assignments.filter((a) => a.kidId !== k.id); DB.kids = DB.kids.filter((x) => x.id !== k.id);
           save(); closeModal(); parent('kids');
         };
@@ -1171,7 +1286,7 @@
       '<div class="btns"><input id="pinIn" inputmode="numeric" maxlength="4" placeholder="٤ أرقام" class="search" style="flex:1;margin:0"><button class="btn sm" id="pinSet">حفظ</button>' + (DB.pin ? '<button class="btn sm red" id="pinDel">إلغاء</button>' : '') + '</div></div>' +
       '<p class="note">البيانات والتسجيلات محفوظة على هذا الجهاز. الإشعارات على موبايل ولي الأمر من جهاز الطفل تأتي في المرحلة التالية.</p>';
     el.querySelectorAll('[data-sw]').forEach((b) => (b.onclick = () => { const v = b.dataset.v === '1'; if (b.dataset.sw === 'manual') S.engine = v ? 'manual' : 'auto'; else S[b.dataset.sw] = v; save(); parent('set'); }));
-    const withAudio = () => DB.sessions.reduce((a, x) => a.concat(x.pages.filter((p) => p.audioPath || p.audioKey || p.audio).map((p) => [x, p])), []);
+    const withAudio = () => DB.sessions.reduce((a, x) => a.concat(x.pages.filter(hasAudio).map((p) => [x, p])), []);
     const showStor = async () => {
       const list = withAudio(); let txt = ar(list.length) + ' صفحة مسجّلة';
       try { if (Nat) { const r = await Nat.storage(); txt += ' · ' + ar((r.bytes / 1048576).toFixed(1)) + ' ميجابايت على الجهاز'; } else if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); txt += ' · نحو ' + ar(((e.usage || 0) / 1048576).toFixed(1)) + ' ميجابايت'; } } catch (e) {}
