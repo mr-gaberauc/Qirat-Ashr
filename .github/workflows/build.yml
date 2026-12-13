@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '21' }
+        with: { distribution: temurin, java-version: '21', cache: gradle }
       - run: npm ci
       - run: npx cap sync android
       - name: مفتاح توقيع ثابت بين النسخ (حتى تُثبَّت التحديثات فوق القديمة)
@@ -41,10 +41,10 @@ jobs:
         run: |
           chmod +x gradlew
           if [ -n "$TASMEE_KEYSTORE_FILE" ]; then
-            ./gradlew --no-daemon assembleRelease
+            for i in 1 2 3; do ./gradlew --no-daemon assembleRelease && break; sleep 60; done
             cp app/build/outputs/apk/release/app-release.apk ../Tasmee.apk
           else
-            ./gradlew --no-daemon assembleDebug
+            for i in 1 2 3; do ./gradlew --no-daemon assembleDebug && break; echo "إعادة المحاولة بعد تعذّر التنزيل"; sleep 60; done
             cp app/build/outputs/apk/debug/app-debug.apk ../Tasmee.apk
           fi
       - uses: actions/upload-artifact@v4
