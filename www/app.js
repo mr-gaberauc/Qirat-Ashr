@@ -72,17 +72,31 @@
   })();
 
   /* ---------------- المصحف ---------------- */
-  let Q = null, NAMES = [], IML = null;
+  let Q = null, NAMES = [], IML = null, RUB = [], RUBSET = new Set(), OFF = [];
   const surahName = (s) => NAMES[s - 1] || String(s);
   async function loadQuran() {
-    const [q, n, im] = await Promise.all(['data/hafs.json', 'data/surahs.json', 'data/imlaei.json'].map((u) => fetch(u).then((r) => r.json())));
-    Q = q; NAMES = n; IML = im;
+    const [q, n, im, rb] = await Promise.all(['data/hafs.json', 'data/surahs.json', 'data/imlaei.json', 'data/rub.json'].map((u) => fetch(u).then((r) => r.json())));
+    Q = q; NAMES = n; IML = im; RUB = rb; RUBSET = new Set(rb);
+    let o = 0; OFF = Q.map((ay) => { const x = o; o += ay.length; return x; });
+  }
+  // رقم الآية في المصحف كله (من ٠)، وعكسه
+  const gi = (s, a) => OFF[s - 1] + Math.max(1, Math.min(a, Q[s - 1].length)) - 1;
+  function sa(g) { let s = 1; while (s < 114 && OFF[s] <= g) s++; return [s, g - OFF[s - 1] + 1]; }
+  const ayText = (g) => { const [s, a] = sa(g); return Q[s - 1][a - 1][1].replace(/\xa0[٠-٩]+$/, ''); };
+  const firstWords = (g, n) => ayText(g).replace(/۞\s*/g, '').split(/[\s\xa0]+/).slice(0, n || 2).join(' ');
+  const rubOf = (g) => { let k = 0; while (k + 1 < RUB.length && RUB[k + 1] <= g) k++; return k; }; // ٠..٢٣٩
+  const rubName = (k) => '«' + firstWords(RUB[k]) + '»';
+  function toSegs(list) { const out = []; list.forEach((g) => { const l = out[out.length - 1]; if (l && g === l[1] + 1) l[1] = g; else out.push([g, g]); }); return out; }
+  function spanText(f, t) {
+    const [s1, a1] = sa(f), [s2, a2] = sa(t);
+    return s1 === s2 ? 'سورة ' + surahName(s1) + ' ' + ar(a1) + (a2 > a1 ? '–' + ar(a2) : '') : 'من ' + surahName(s1) + ' ' + ar(a1) + ' إلى ' + surahName(s2) + ' ' + ar(a2);
   }
   function ayatOf(r) {
     const out = [];
+    let g = -1;
     Q.forEach((ayat, si) => ayat.forEach(([a, t, pg, jz]) => {
-      const s = si + 1;
-      const ok = r.kind === 'plist' ? r.pages.includes(pg) : r.kind === 'ayat' ? s === r.s && a >= r.from && a <= r.to : r.kind === 'surah' ? s >= r.from && s <= (r.to || r.from) : r.kind === 'juz' ? jz >= r.from && jz <= (r.to || r.from) : pg >= r.from && pg <= (r.to || r.from);
+      const s = si + 1; g++;
+      const ok = r.kind === 'ay' ? r.segs.some((x) => g >= x[0] && g <= x[1]) : r.kind === 'plist' ? r.pages.includes(pg) : r.kind === 'ayat' ? s === r.s && a >= r.from && a <= r.to : r.kind === 'surah' ? s >= r.from && s <= (r.to || r.from) : r.kind === 'juz' ? jz >= r.from && jz <= (r.to || r.from) : pg >= r.from && pg <= (r.to || r.from);
       if (ok) out.push({ s, a, t, pg, jz });
     }));
     return out;
@@ -128,6 +142,7 @@
   }
   const sessionSegs = (s) => s.pages.reduce((a, p) => a.concat(p.segs || []), []);
   function rangeTitle(r) {
+    if (r.kind === 'ay') return r.segs.length <= 2 ? r.segs.map((x) => spanText(x[0], x[1])).join('، ') : 'مراجعة من ' + ar(r.segs.length) + ' مواضع';
     if (r.kind === 'plist') { const p = r.pages, c = p.every((x, i) => !i || x === p[i - 1] + 1); return p.length === 1 ? 'الصفحة ' + ar(p[0]) : c ? 'الصفحات ' + ar(p[0]) + '–' + ar(p[p.length - 1]) : ar(p.length) + ' صفحات للمراجعة'; }
     if (r.kind === 'ayat') return 'سورة ' + surahName(r.s) + ' ' + ar(r.from) + (r.to > r.from ? '–' + ar(r.to) : '');
     if (r.kind === 'surah') return r.to && r.to !== r.from ? 'من سورة ' + surahName(r.from) + ' إلى سورة ' + surahName(r.to) : 'سورة ' + surahName(r.from);
@@ -137,6 +152,11 @@
   function rangeSpan(r) {
     const ay = ayatOf(r); if (!ay.length) return '';
     if (r.kind === 'ayat') return ar(ay.length) + ' آيات';
+    if (r.kind === 'ay') {
+      const f = r.segs[0][0], t = r.segs[r.segs.length - 1][1], w = ay.reduce((a, x) => a + (IML[x.s - 1][x.a - 1] || '').split(' ').length, 0);
+      const rubs = r.segs.length === 1 && RUBSET.has(f) && (t + 1 >= 6236 || RUBSET.has(t + 1)) ? rubOf(t) - rubOf(f) + 1 : 0;
+      return (rubs ? (rubs === 1 ? 'ربع ' : rubs === 2 ? 'ربعان من ' : rubs === 4 ? 'حزب من ' : ar(rubs) + ' أرباع من ') + rubName(rubOf(f)) + ' · ' : '') + 'نحو ' + fmtPages(Math.max(0.25, Math.round((w / 128.2) * 4) / 4));
+    }
     const a = ay[0], b = ay[ay.length - 1];
     if (r.kind === 'surah' && a.a === 1 && b.a === Q[b.s - 1].length) return ar(buildPages(r).length) + ' صفحة';
     return a.s === b.s ? 'سورة ' + surahName(a.s) + ' ' + ar(a.a) + '–' + ar(b.a) : 'من ' + surahName(a.s) + ' ' + ar(a.a) + ' إلى ' + surahName(b.s) + ' ' + ar(b.a);
@@ -483,7 +503,7 @@
     if (o.tkey && !o.onlyPages) pages = pages.filter((p) => !ts.done[p.page]);
     if (!pages.length) return toast('لا توجد صفحات متبقية في هذا الورد');
     stopListen();
-    const session = { id: uid(), kidId: o.kidId, tkey: o.tkey || null, programId: o.programId || null, part: o.part || null, portionEnd: o.portionEnd, revWraps: o.revWraps || undefined, revSeqLast: o.revSeqLast || undefined, purpose: o.purpose || 'recite', target: o.target || null, noReview: o.purpose === 'read' || undefined, planId: o.planId || null, assignmentId: o.assignmentId || null, title: o.title, range: o.range, startedAt: Date.now(), pages: [], submitted: false };
+    const session = { id: uid(), kidId: o.kidId, tkey: o.tkey || null, programId: o.programId || null, part: o.part || null, portionEnd: o.portionEnd, revWraps: o.revWraps || undefined, revSeqLast: o.revSeqLast, purpose: o.purpose || 'recite', target: o.target || null, noReview: o.purpose === 'read' || undefined, planId: o.planId || null, assignmentId: o.assignmentId || null, title: o.title, range: o.range, startedAt: Date.now(), pages: [], submitted: false };
     DB.sessions.push(session); save();
     R = { session, sessionId: session.id, pages, pi: 0, mode: o.purpose === 'read' ? 'visible' : 'hidden', engine: engineOn() ? 'speech' : 'manual', listening: false, kidId: o.kidId, seg: 0, clipSeq: 0, resume: ts.part };
     if (Nat && DB.settings.pin) Nat.pin({ on: true }).catch(() => {});
@@ -938,11 +958,17 @@
   }
   const kidHifz = (kidId) => DB.programs.find((x) => x.type === 'hifz' && x.kidId === kidId && !x.stopped);
   // صفحات المراجعة: ما حدده ولي الأمر + ما يتمّ حفظه في خطة الحفظ تلقائيًا
-  function poolPages(pr) {
+  function poolSet(pr) {
     const m = setOfPages(pr.memPages);
+    (pr.memAyat || []).forEach(([f, t]) => { for (let i = f; i <= t; i++) m.add(i); });
     if (pr.rev.linkHifz) { const h = kidHifz(pr.kidId); if (h) hifzMem(h).forEach((i) => m.add(i)); }
-    return fullPages(m);
+    return m;
   }
+  const poolPages = (pr) => fullPages(poolSet(pr));
+  const poolAyat = (pr) => [...poolSet(pr)].sort((a, b) => a - b);
+  // يبدأ ورد المراجعة من أي آية، وينتهي عند آخر صفحة أو آخر ربع أو آخر آية حسب اختيار ولي الأمر
+  const unitEnd = (unit, i) => unit === 'ayah' || i + 1 >= 6236 || (unit === 'rub' ? RUBSET.has(i + 1) : ayList()[i + 1].pg !== ayList()[i].pg);
+  function revPos(pr) { if (pr.rev.pos === undefined) { const L = ayList(), i = L.findIndex((x) => x.pg >= (pr.rev.next || 0)); pr.rev.pos = i < 0 ? 0 : i; } return pr.rev.pos; }
   function nextHifz(pr) {
     const o = order(pr.hifz.dir), L = ayList(), init = setOfPages(pr.memPages);
     let i = pr.hifz.idx;
@@ -955,11 +981,15 @@
     return { range: { kind: 'ayat', s, from: L[o[start]].a, to: L[o[end]].a }, start, end };
   }
   function nextRev(pr) {
-    const pool = poolPages(pr); if (!pool.length) return null;
-    const per = Math.max(1, Math.round(pr.rev.per));
-    let k = pool.findIndex((pg) => pg >= (pr.rev.next || 0)); if (k < 0) k = 0;
-    const seq = pool.slice(k, k + per), weak = weakDue(pr, seq);
-    return { range: { kind: 'plist', pages: seq.concat(weak).sort((a, b) => a - b) }, weak, seqLast: seq[seq.length - 1], wraps: k + per >= pool.length, pool: pool.length };
+    const pool = poolAyat(pr); if (!pool.length) return null;
+    const L = ayList(), unit = pr.rev.unit || 'page', target = Math.max(0.25, pr.rev.per) * WPP;
+    let k = pool.findIndex((i) => i >= revPos(pr)); if (k < 0) k = 0;
+    let words = 0, j = k;
+    for (; j < pool.length; j++) { words += L[pool[j]].w; if (words >= target * 0.85 && unitEnd(unit, pool[j])) break; if (words >= target * 2.2) break; }
+    if (j >= pool.length) j = pool.length - 1;
+    const seq = pool.slice(k, j + 1), seqPages = [...new Set(seq.map((i) => L[i].pg))];
+    const weak = weakDue(pr, seqPages), weakAy = pool.filter((i) => weak.includes(L[i].pg) && (i < pool[k] || i > pool[j]));
+    return { range: { kind: 'ay', segs: toSegs([...new Set(seq.concat(weakAy))].sort((a, b) => a - b)) }, weak, seqLast: pool[j], wraps: j >= pool.length - 1, pool: pool.length };
   }
   const isActiveDay = (pr) => (pr.days || [0, 1, 2, 3, 4, 5, 6]).includes(new Date().getDay());
   function redoPages(pr) {
@@ -972,9 +1002,9 @@
     const pr = DB.programs.find((x) => x.id === sess.programId); if (!pr) return;
     if (sess.part === 'hifz') { const before = new Set(fullPages(hifzMem(pr))); setTimeout(() => { juzCheck(pr, before); save(); }, 0); pr.hifz.idx = sess.portionEnd + 1; pr.hifz.lastDate = today(); pr.hifz.done = (pr.hifz.done || 0) + 1; }
     else if (sess.part === 'rev') {
-      const last = sess.revSeqLast || Math.max(...sess.range.pages); pr.rev.lastDate = today();
-      if (sess.revWraps) { pr.rev.next = 0; pr.rev.cycle = (pr.rev.cycle || 1) + 1; pr.rev.per = Math.min(pr.rev.max, pr.rev.per * (1 + pr.rev.growth)); }
-      else pr.rev.next = last + 1;
+      pr.rev.lastDate = today();
+      if (sess.revWraps) { pr.rev.pos = 0; pr.rev.cycle = (pr.rev.cycle || 1) + 1; pr.rev.per = Math.min(pr.rev.max, pr.rev.per * (1 + pr.rev.growth)); }
+      else pr.rev.pos = (sess.revSeqLast !== undefined ? sess.revSeqLast : revPos(pr)) + 1;
     } else if (sess.part === 'redo') {
       DB.sessions.filter((x) => x.programId === pr.id).forEach((x) => x.pages.forEach((p) => { if (p.decision === 'redo' && sess.range.pages.includes(p.page)) p.redoneAt = Date.now(); }));
     }
@@ -982,7 +1012,7 @@
   const fmtPages = (n) => { const w = Math.floor(n), f = n - w; const fr = f >= 0.7 ? 'ثلاثة أرباع' : f >= 0.45 ? 'نصف' : f >= 0.2 ? 'ربع' : ''; if (!w) return fr ? fr + ' صفحة' : 'صفحة'; return (w === 1 ? 'صفحة' : w === 2 ? 'صفحتان' : ar(w) + ' صفحات') + (fr ? ' و' + fr : ''); };
   const doneMark = (t) => '<b>' + ic('check', ' style="width:16px;height:16px;vertical-align:-3px;color:#17835f"') + ' ' + t + '</b>';
   const hifzKey = (pr, h) => 'prh:' + pr.id + ':' + h.start;
-  const revKey = (pr, r) => 'prr:' + pr.id + ':' + r.range.pages.join('-');
+  const revKey = (pr, r) => 'prr:' + pr.id + ':' + r.range.segs.map((x) => x.join('-')).join('_');
 
   function programCard(pr, forKid) {
     const kid = kidById(pr.kidId), active = isActiveDay(pr), redo = redoPages(pr);
@@ -1018,7 +1048,8 @@
     }
     const r = nextRev(pr), pool = poolPages(pr).length;
     return '<div class="card plan"><div class="row">' + avatar(kid, 'sm') + '<div class="grow"><h3>خطة مراجعة · ' + esc(kid ? kid.name : '') + '</h3><div class="sub">يراجع ' + ar(pool) + ' صفحة · ' + ar(daysW) + ' أيام أسبوعيًا' + (pr.rev.linkHifz ? ' · يضاف إليها ما يحفظه' : '') + (pr.rev.smart === false ? '' : ' · ذكية') + '</div></div></div>' +
-      '<div class="pline">' + ar(Math.round(pr.rev.per)) + ' صفحات يوميًا (الدورة ' + ar(pr.rev.cycle || 1) + ') · تزيد ' + ar(Math.round(pr.rev.growth * 100)) + '٪ بعد كل دورة حتى ' + ar(pr.rev.max) + ' صفحة' + (r ? ' · التالي: ' + esc(rangeTitle(r.range)) : '') + '</div>' +
+      '<div class="pline">' + (pr.rev.unit === 'rub' ? 'نحو ' + ar(Math.max(1, Math.round(pr.rev.per / 2.52))) + ' أرباع' : fmtPages(pr.rev.per)) + ' يوميًا' + (pr.rev.unit === 'rub' ? ' (ينتهي بآخر ربع)' : pr.rev.unit === 'ayah' ? '' : ' (ينتهي بآخر صفحة)') + ' · الدورة ' + ar(pr.rev.cycle || 1) + ' · تزيد ' + ar(Math.round(pr.rev.growth * 100)) + '٪ بعد كل دورة حتى ' + ar(Math.round(pr.rev.max)) + ' صفحة' + (r ? ' · التالي: ' + esc(rangeTitle(r.range)) : '') + '</div>' +
+      '<div class="btns" style="margin-top:8px"><button class="btn sm soft" data-rpos="' + pr.id + '">تغيير موضع البداية</button></div>' +
       (redo.length ? '<div class="pline" style="color:var(--red)">مطلوب إعادة ' + ar(redo.length) + ' صفحة</div>' : '') +
       '<div class="btns" style="margin-top:10px"><button class="btn sm line" data-prstop="' + pr.id + '">إيقاف الخطة</button></div></div>';
   }
@@ -1032,6 +1063,14 @@
     $('wK').onchange = () => { st.kid = $('wK').value; sum(); };
     return bind;
   }
+  // اختيار موضع: سورة + آية
+  const sOptsHTML = (sel) => NAMES.map((n, i) => '<option value="' + (i + 1) + '"' + (i + 1 === sel ? ' selected' : '') + '>' + ar(i + 1) + ' – ' + esc(n) + '</option>').join('');
+  const posFields = (id, lab, s, a) => '<div class="field"><label>' + lab + '</label><div class="two" style="grid-template-columns:1fr 92px"><select id="' + id + 'S">' + sOptsHTML(s || 1) + '</select><input type="number" id="' + id + 'A" min="1" value="' + (a || 1) + '" placeholder="آية"></div><div class="sub" id="' + id + 'I" style="margin-top:4px"></div></div>';
+  function bindPos(id, cb) {
+    const f = () => { const s = +$(id + 'S').value, mx = Q[s - 1].length; let a = +$(id + 'A').value || 1; if (a > mx) { a = mx; $(id + 'A').value = a; } $(id + 'A').max = mx; const g = gi(s, a); $(id + 'I').textContent = 'الصفحة ' + ar(ayList()[g].pg) + ' · «' + firstWords(g, 4) + '»' + (RUBSET.has(g) ? ' · بداية ربع' : ''); cb && cb(g); };
+    $(id + 'S').onchange = () => { $(id + 'A').value = 1; f(); }; $(id + 'A').oninput = f; f();
+    return () => gi(+$(id + 'S').value, +$(id + 'A').value || 1);
+  }
   const memPagesOf = (st) => { const s = new Set(); st.mem.forEach((j) => juzPages(j).forEach((p) => s.add(p))); return [...s].sort((a, b) => a - b); };
 
   // خطة الحفظ: ما يحفظه الآن، اتجاه الحفظ، ومدة الختم ← الورد اليومي
@@ -1040,6 +1079,7 @@
     openModal('<h2>خطة حفظ</h2><div class="field"><label>الابن</label><select id="wK">' + DB.kids.map((k) => '<option value="' + k.id + '">' + esc(k.name) + '</option>').join('') + '</select></div>' +
       '<div class="field"><label>ماذا يحفظ الآن؟ (لن تُكرَّر في الحفظ الجديد)</label>' + juzPicker() + '</div>' +
       '<div class="field"><label>يبدأ الحفظ الجديد</label>' + segBtns('wDir', ['back', 'fwd'], st.dir, (v) => (v === 'back' ? 'من الناس صعودًا' : 'من الفاتحة للأمام')) + '</div>' +
+      '<div class="field"><label>موضع بداية الحفظ الجديد</label>' + segBtns('hB', ['0', '1'], '0', (v) => (v === '1' ? 'آية أحددها' : 'تلقائي')) + '</div><div id="hBb" style="display:none">' + posFields('hP0', 'يبدأ من', 78, 1) + '</div>' +
       '<div class="field"><label>أيام الحفظ في الأسبوع</label>' + segBtns('wD', [5, 6, 7], st.days, (v) => ar(v) + ' أيام' + (v === 6 ? ' (عدا الجمعة)' : v === 5 ? ' (عدا الجمعة والسبت)' : '')) + '</div>' +
       '<div class="field"><label>يختم الحفظ خلال</label>' + segBtns('wG', [6, 12, 24, 36, 60], st.goal, (v) => (v < 12 ? ar(v) + ' أشهر' : v === 12 ? 'سنة' : v === 24 ? 'سنتين' : ar(v / 12) + ' سنوات')) + '</div>' +
       '<div class="field"><label>أو اختر مقدار الحفظ اليومي</label>' + segBtns('wP', [0.25, 0.5, 1, 1.5, 2], st.per, fmtPages) + '</div>' +
@@ -1054,6 +1094,8 @@
         $('wSum').innerHTML = leftP < 1 ? 'يحفظ القرآن كاملًا؛ يكفيه خطة مراجعة.' : '<b>المقترح:</b> حفظ ' + fmtPages(per) + ' يوميًا، ' + ar(st.days) + ' أيام في الأسبوع؛ يبقى ' + ar(Math.round(leftP)) + ' صفحة، فيختم بعد نحو <b>' + ar(Math.ceil(leftP / per / st.days / 4.35)) + ' شهرًا</b>.';
       };
       const bind = wizardBase(sh, st, sum);
+      let getB = null;
+      sh.querySelectorAll('#hB button').forEach((b) => (b.onclick = () => { st.start = b.dataset.v === '1'; sh.querySelectorAll('#hB button').forEach((x) => x.classList.toggle('on', x === b)); $('hBb').style.display = st.start ? '' : 'none'; if (st.start && !getB) getB = bindPos('hP0'); }));
       bind('wDir', 'dir'); bind('wD', 'days'); bind('wRl', 'rl'); bind('wRr', 'rr');
       bind('wG', 'goal', () => { st.per = null; sh.querySelectorAll('#wP button').forEach((x) => x.classList.remove('on')); });
       bind('wP', 'per', () => sh.querySelectorAll('#wG button').forEach((x) => x.classList.remove('on')));
@@ -1061,7 +1103,7 @@
       $('wOk').onclick = () => {
         DB.programs.forEach((x) => { if (x.type === 'hifz' && x.kidId === st.kid && !x.stopped) { x.stopped = true; x.stoppedAt = Date.now(); } });
         DB.programs.push({ id: uid(), type: 'hifz', kidId: st.kid, createdAt: Date.now(), memPages: memPagesOf(st), days: [0, 1, 2, 3, 4, 5, 6].filter((d) => !daysOff(st.days).includes(d)),
-          hifz: { dir: st.dir, idx: 0, per: st.perUsed, reqListen: st.rl, reqRead: st.rr } });
+          hifz: { dir: st.dir, idx: st.start && getB ? Math.max(0, order(st.dir).indexOf(getB())) : 0, per: st.perUsed, reqListen: st.rl, reqRead: st.rr } });
         save(); closeModal(); toast('تم اعتماد خطة الحفظ'); parent('hifz');
       };
     });
@@ -1069,35 +1111,44 @@
 
   // خطة المراجعة: المحفوظ، وورد يومي يزيد بعد كل دورة
   function revWizard() {
-    const st = { kid: DB.kids[0].id, mem: new Set(), days: 7, rev: 10, growth: 0.2, max: 20, link: true };
+    const st = { kid: DB.kids[0].id, mem: new Set(), days: 7, rev: 10, growth: 0.2, max: 20, link: true, unit: 'page', rubs: 4, extra: false, start: false };
     const prefill = () => { st.mem = new Set(); const h = kidHifz(st.kid); if (h) { const fp = new Set(fullPages(hifzMem(h))); for (let j = 1; j <= 30; j++) if (juzPages(j).every((p) => fp.has(p))) st.mem.add(j); } };
     prefill();
     openModal('<h2>خطة مراجعة</h2><div class="field"><label>الابن</label><select id="wK">' + DB.kids.map((k) => '<option value="' + k.id + '">' + esc(k.name) + '</option>').join('') + '</select></div>' +
       '<div class="field"><label>ما الذي يراجعه؟ (الأجزاء التي يحفظها)</label>' + juzPicker() + '</div>' +
-      '<div class="field"><label>يبدأ بكم صفحة يوميًا؟</label>' + segBtns('wR', [5, 10, 15, 20], st.rev, (v) => ar(v)) + '</div>' +
+      '<div class="field"><label>يحفظ أيضًا جزءًا غير كامل؟</label>' + segBtns('wX', ['0', '1'], '0', (v) => (v === '1' ? 'نعم، حدد من آية إلى آية' : 'لا')) + '</div><div id="wXb" style="display:none">' + posFields('wX1', 'من', 2, 1) + posFields('wX2', 'إلى', 2, 25) + '</div>' +
+      '<div class="field"><label>تقسيم ورد المراجعة</label>' + segBtns('wU', ['page', 'rub', 'ayah'], st.unit, (v) => (v === 'page' ? 'ينتهي بآخر صفحة' : v === 'rub' ? 'بالأرباع' : 'بالآيات')) + '</div>' +
+      '<div class="field" id="wRp"><label>يبدأ بكم صفحة يوميًا؟</label>' + segBtns('wR', [0.5, 1, 2, 3, 5, 10, 15, 20], st.rev, (v) => (v === 0.5 ? 'نصف' : ar(v))) + '</div>' +
+      '<div class="field" id="wRr" style="display:none"><label>يبدأ بكم ربع يوميًا؟</label>' + segBtns('wRb', [1, 2, 3, 4, 8], st.rubs, (v) => (v === 1 ? 'ربع' : v === 2 ? 'ربعان' : v === 4 ? 'حزب' : v === 8 ? 'حزبان' : ar(v) + ' أرباع')) + '</div>' +
+      '<div class="field"><label>تبدأ المراجعة من</label>' + segBtns('wB', ['0', '1'], '0', (v) => (v === '1' ? 'آية أحددها' : 'أول المحفوظ')) + '</div><div id="wBb" style="display:none">' + posFields('wP0', 'من', 9, 93) + '</div>' +
       '<div class="two"><div class="field"><label>زيادة بعد كل دورة</label>' + segBtns('wGr', [0, 0.1, 0.2, 0.3], st.growth, (v) => (v ? ar(v * 100) + '٪' : 'لا')) + '</div><div class="field"><label>حد أقصى يوميًا</label>' + segBtns('wM', [10, 20, 30, 40], st.max, (v) => ar(v)) + '</div></div>' +
       '<div class="field"><label>أيام المراجعة في الأسبوع</label>' + segBtns('wD', [5, 6, 7], st.days, (v) => ar(v) + ' أيام') + '</div>' +
       '<div class="field"><label>المراجعة الذكية</label>' + segBtns('wS', ['1', '0'], '1', (v) => (v === '1' ? 'الصفحات الضعيفة ترجع أسرع' : 'بالترتيب فقط')) + '</div>' +
       '<div class="field"><label>ما يحفظه في خطة الحفظ</label>' + segBtns('wL', ['1', '0'], '1', (v) => (v === '1' ? 'يدخل المراجعة تلقائيًا' : 'لا يدخل')) + '</div>' +
       '<div class="note" id="wSum"></div><button class="btn block" id="wOk" style="margin-top:12px">اعتماد خطة المراجعة</button>', (sh) => {
       const sum = () => {
-        const n = memPagesOf(st).length;
+        const n = memPagesOf(st).length + (st.extra && getX ? Math.round((ayList().slice(getX[0](), getX[1]() + 1).reduce((a, x) => a + x.w, 0)) / WPP) : 0);
         $('wJs').textContent = st.mem.size ? ar(st.mem.size) + ' جزءًا (' + ar(n) + ' صفحة)' : 'لم تحدد أجزاء';
-        let per = st.rev, left = n, days = 0, cyc = 0;
+        let per = st.unit === 'rub' ? st.rubs * 2.52 : st.rev, left = n, days = 0, cyc = 0;
         const lines = [];
-        while (n && cyc < 4) { const d = Math.ceil(left / Math.round(per)); days += d; cyc++; lines.push('الدورة ' + ar(cyc) + ': ' + ar(Math.round(per)) + ' صفحات يوميًا ← ' + ar(d) + ' يومًا'); per = Math.min(st.max, per * (1 + st.growth)); }
+        while (n && cyc < 4) { const d = Math.ceil(left / per); days += d; cyc++; lines.push('الدورة ' + ar(cyc) + ': ' + (st.unit === 'rub' ? 'نحو ' + ar(Math.max(1, Math.round(per / 2.52))) + ' أرباع' : fmtPages(per)) + ' يوميًا ← ' + ar(d) + ' يومًا'); per = Math.min(st.max, per * (1 + st.growth)); }
         $('wSum').innerHTML = n ? '<b>المقترح:</b> يراجع ' + ar(n) + ' صفحة<br>' + lines.join('<br>') + (st.link ? '<br>وكل صفحة يتمّ حفظها تدخل المراجعة تلقائيًا.' : '') : 'اختر الأجزاء التي يحفظها، أو اترك الربط بخطة الحفظ لتبدأ المراجعة مع أول صفحة يحفظها.';
       };
       const bind = wizardBase(sh, st, sum);
       st.smart = true; sh.querySelectorAll('#wS button').forEach((b) => (b.onclick = () => { st.smart = b.dataset.v === '1'; sh.querySelectorAll('#wS button').forEach((x) => x.classList.toggle('on', x === b)); }));
-      bind('wR', 'rev'); bind('wGr', 'growth'); bind('wM', 'max'); bind('wD', 'days');
+      bind('wR', 'rev'); bind('wRb', 'rubs'); bind('wGr', 'growth'); bind('wM', 'max'); bind('wD', 'days');
+      let getX = null, getB = null;
+      bind('wU', 'unit', () => { $('wRp').style.display = st.unit === 'rub' ? 'none' : ''; $('wRr').style.display = st.unit === 'rub' ? '' : 'none'; });
+      sh.querySelectorAll('#wX button').forEach((b) => (b.onclick = () => { st.extra = b.dataset.v === '1'; sh.querySelectorAll('#wX button').forEach((x) => x.classList.toggle('on', x === b)); $('wXb').style.display = st.extra ? '' : 'none'; if (st.extra && !getX) getX = [bindPos('wX1', sum), bindPos('wX2', sum)]; sum(); }));
+      sh.querySelectorAll('#wB button').forEach((b) => (b.onclick = () => { st.start = b.dataset.v === '1'; sh.querySelectorAll('#wB button').forEach((x) => x.classList.toggle('on', x === b)); $('wBb').style.display = st.start ? '' : 'none'; if (st.start && !getB) getB = bindPos('wP0'); }));
       sh.querySelectorAll('#wL button').forEach((b) => (b.onclick = () => { st.link = b.dataset.v === '1'; sh.querySelectorAll('#wL button').forEach((x) => x.classList.toggle('on', x === b)); sum(); }));
       $('wK').onchange = () => { st.kid = $('wK').value; prefill(); sh.querySelectorAll('#wJ button').forEach((b) => b.classList.toggle('on', st.mem.has(+b.dataset.j))); sum(); };
       sum();
       $('wOk').onclick = () => {
         DB.programs.forEach((x) => { if (x.type === 'rev' && x.kidId === st.kid && !x.stopped) { x.stopped = true; x.stoppedAt = Date.now(); } });
-        DB.programs.push({ id: uid(), type: 'rev', kidId: st.kid, createdAt: Date.now(), memPages: memPagesOf(st), days: [0, 1, 2, 3, 4, 5, 6].filter((d) => !daysOff(st.days).includes(d)),
-          rev: { per: st.rev, growth: st.growth, max: st.max, next: 0, cycle: 1, linkHifz: st.link, smart: st.smart } });
+        const memAyat = st.extra && getX ? [[Math.min(getX[0](), getX[1]()), Math.max(getX[0](), getX[1]())]] : [];
+        DB.programs.push({ id: uid(), type: 'rev', kidId: st.kid, createdAt: Date.now(), memPages: memPagesOf(st), memAyat, days: [0, 1, 2, 3, 4, 5, 6].filter((d) => !daysOff(st.days).includes(d)),
+          rev: { per: st.unit === 'rub' ? st.rubs * 2.52 : st.rev, growth: st.growth, max: Math.max(st.max, st.unit === 'rub' ? st.rubs * 2.52 : st.rev), unit: st.unit, pos: st.start && getB ? getB() : 0, posSetAt: Date.now(), cycle: 1, linkHifz: st.link, smart: st.smart } });
         save(); closeModal(); toast('تم اعتماد خطة المراجعة'); parent('hifz');
       };
     });
@@ -1235,6 +1286,8 @@
     $('newP').onclick = newPlan;
     $('newH').onclick = hifzWizard; $('newR').onclick = revWizard;
     el.querySelectorAll('[data-pdel]').forEach((b) => (b.onclick = () => { Object.assign(DB.plans.find((x) => x.id === b.dataset.pdel), { stopped: true, stoppedAt: Date.now() }); save(); parent('hifz'); }));
+    el.querySelectorAll('[data-rpos]').forEach((b) => (b.onclick = () => { const pr = DB.programs.find((x) => x.id === b.dataset.rpos), [s0, a0] = sa(revPos(pr));
+      openModal('<h2>من أين يكمل المراجعة؟</h2>' + posFields('cp', 'يبدأ ورد المراجعة القادم من', s0, a0) + '<button class="btn block" id="cpOk">حفظ</button>', () => { const g = bindPos('cp'); $('cpOk').onclick = () => { pr.rev.pos = g(); pr.rev.posSetAt = Date.now(); pr.updatedAt = Date.now(); pr.rev.lastDate = null; save(); closeModal(); toast('سيبدأ من ' + spanText(pr.rev.pos, pr.rev.pos)); parent('hifz'); }; }); }));
     el.querySelectorAll('[data-prstop]').forEach((b) => (b.onclick = () => { Object.assign(DB.programs.find((x) => x.id === b.dataset.prstop), { stopped: true, stoppedAt: Date.now() }); save(); parent('hifz'); }));
   }
   const reqFields = (lv, rv) => '<div class="field"><label>يستمع للمقطع قبل التسميع</label><div class="seg" id="rqL">' + [0, 1, 2, 3, 5].map((v) => '<button data-v="' + v + '"' + (v === lv ? ' class="on"' : '') + '>' + (v ? ar(v) + ' مرات' : 'لا') + '</button>').join('') + '</div></div>' +
@@ -1247,14 +1300,19 @@
     const sOpts = NAMES.map((n, i) => '<option value="' + (i + 1) + '">' + ar(i + 1) + ' – ' + esc(n) + '</option>').join('');
     const nums = (n) => Array.from({ length: n }, (_, i) => '<option value="' + (i + 1) + '">' + ar(i + 1) + '</option>').join('');
     openModal('<h2>وِرد مراجعة جديد</h2><div class="field"><label>الابن</label><select id="aK">' + DB.kids.map((k) => '<option value="' + k.id + '">' + esc(k.name) + '</option>').join('') + '</select></div>' +
-      '<div class="field"><label>المقدار</label><div class="seg"><button data-k="surah" class="on">سورة</button><button data-k="juz">جزء</button><button data-k="pages">صفحات</button></div></div><div class="two" id="aR"></div>' +
+      '<div class="field"><label>المقدار</label><div class="seg wrap"><button data-k="surah" class="on">سورة</button><button data-k="ayah">من آية لآية</button><button data-k="rub">أرباع</button><button data-k="juz">جزء</button><button data-k="pages">صفحات</button></div></div><div class="two" id="aR"></div>' +
       '<p class="note">التسميع يكون غيبًا والمصحف مخفي. إن أردت أن يقرأه نظرًا أولًا فاختر عدد مرات القراءة.</p>' +
       reqFields(0, 0) + '<div class="field"><label>التاريخ</label><input type="date" id="aD" value="' + today() + '"></div><p class="note" id="aI"></p><button class="btn block" id="aOk">حفظ الوِرد</button>', (sh) => {
       const rq = { rqL: 0, rqR: 0 }; bindReq(sh, rq);
-      const range = () => { const f = +$('aF').value || 1, t = Math.max(f, +$('aT').value || f), mx = kind === 'pages' ? 604 : kind === 'juz' ? 30 : 114; return { kind, from: Math.min(f, mx), to: Math.min(t, mx) }; };
+      let gF = null, gT = null;
+      const range = () => { if (kind === 'ayah') { const a = gF(), b = gT(); return { kind: 'ay', segs: [[Math.min(a, b), Math.max(a, b)]] }; } if (kind === 'rub') { const a = +$('aF').value, b = Math.max(a, +$('aT').value); return { kind: 'ay', segs: [[RUB[a], b + 1 < RUB.length ? RUB[b + 1] - 1 : 6235]] }; } const f = +$('aF').value || 1, t = Math.max(f, +$('aT').value || f), mx = kind === 'pages' ? 604 : kind === 'juz' ? 30 : 114; return { kind, from: Math.min(f, mx), to: Math.min(t, mx) }; };
       const info = () => { try { const r = range(); $('aI').textContent = rangeTitle(r) + ' · ' + rangeSpan(r) + ' · ' + ar(buildPages(r).length) + ' صفحة'; } catch (e) {} };
+      const rubOpts = () => RUB.map((g, k) => { const [s1, a1] = sa(g); return '<option value="' + k + '">' + ar(k + 1) + ' · ' + esc(surahName(s1)) + ' ' + ar(a1) + ' «' + esc(firstWords(g)) + '»</option>'; }).join('');
       const draw = () => {
-        $('aR').innerHTML = kind === 'pages' ? '<div class="field"><label>من صفحة</label><input type="number" id="aF" min="1" max="604" value="1"></div><div class="field"><label>إلى صفحة</label><input type="number" id="aT" min="1" max="604" value="2"></div>'
+        $('aR').style.display = kind === 'ayah' ? 'block' : '';
+        if (kind === 'ayah') { $('aR').innerHTML = posFields('aF', 'من', 2, 1) + posFields('aT', 'إلى', 2, 25); gF = bindPos('aF', info); gT = bindPos('aT', info); return info(); }
+        if (kind === 'rub') { $('aR').innerHTML = '<div class="field"><label>من ربع</label><select id="aF">' + rubOpts() + '</select></div><div class="field"><label>إلى ربع</label><select id="aT">' + rubOpts() + '</select></div>'; }
+        else $('aR').innerHTML = kind === 'pages' ? '<div class="field"><label>من صفحة</label><input type="number" id="aF" min="1" max="604" value="1"></div><div class="field"><label>إلى صفحة</label><input type="number" id="aT" min="1" max="604" value="2"></div>'
           : '<div class="field"><label>من ' + (kind === 'juz' ? 'الجزء' : 'سورة') + '</label><select id="aF">' + (kind === 'juz' ? nums(30) : sOpts) + '</select></div><div class="field"><label>إلى ' + (kind === 'juz' ? 'الجزء' : 'سورة') + '</label><select id="aT">' + (kind === 'juz' ? nums(30) : sOpts) + '</select></div>';
         $('aF').onchange = $('aF').oninput = () => { if (+$('aT').value < +$('aF').value) $('aT').value = $('aF').value; info(); };
         $('aT').onchange = $('aT').oninput = info; info();
@@ -1567,7 +1625,7 @@
     const sessions = ss.map((s) => { const c = strip(s); c.pages.forEach((p) => (p.clips || []).forEach((cl) => { if (cl.path) { clips.push(cl.path); cl.file = base(cl.path); delete cl.path; } else delete cl.key; })); return c; });
     return {
       json: { app: 'tasmee', v: 1, type: 'k2p', fam: DB.fam, from: dev(), at: Date.now(), kid: { id: k.id, name: k.name, color: k.color }, sessions,
-        programs: DB.programs.filter((x) => x.kidId === k.id).map((x) => ({ id: x.id, hifz: x.hifz ? strip(x.hifz) : undefined, rev: x.rev ? (({ next, cycle, per, lastDate }) => ({ next, cycle, per, lastDate }))(x.rev) : undefined })),
+        programs: DB.programs.filter((x) => x.kidId === k.id).map((x) => ({ id: x.id, hifz: x.hifz ? strip(x.hifz) : undefined, rev: x.rev ? (({ next, pos, cycle, per, lastDate }) => ({ next, pos, cycle, per, lastDate }))(x.rev) : undefined })),
         asgProg: DB.assignments.filter((a) => a.kidId === k.id && a.prog).map((a) => ({ id: a.id, prog: a.prog })),
         planProg: DB.plans.filter((x) => x.kidId === k.id && x.prog).map((x) => ({ id: x.id, prog: x.prog })) },
       clips, ss,
@@ -1604,7 +1662,7 @@
       const keepProg = (list, inc) => inc.map((o) => { const old = list.find((x) => x.id === o.id); if (old && old.prog) o.prog = old.prog; return o; });
       DB.assignments = keepProg(DB.assignments, d.assignments);
       DB.plans = keepProg(DB.plans, d.plans);
-      DB.programs = d.programs.map((o) => { const old = DB.programs.find((x) => x.id === o.id); if (old) { if (old.hifz && o.hifz) o.hifz = Object.assign({}, o.hifz, { idx: Math.max(old.hifz.idx || 0, o.hifz.idx || 0), lastDate: old.hifz.lastDate, done: old.hifz.done, prog: old.hifz.prog }); if (old.rev && o.rev) Object.assign(o.rev, { next: old.rev.next, cycle: old.rev.cycle, per: old.rev.per, lastDate: old.rev.lastDate }); } return o; });
+      DB.programs = d.programs.map((o) => { const old = DB.programs.find((x) => x.id === o.id); if (old) { if (old.hifz && o.hifz) o.hifz = Object.assign({}, o.hifz, { idx: Math.max(old.hifz.idx || 0, o.hifz.idx || 0), lastDate: old.hifz.lastDate, done: old.hifz.done, prog: old.hifz.prog }); if (old.rev && o.rev) Object.assign(o.rev, { next: old.rev.next, cycle: old.rev.cycle, per: old.rev.per, lastDate: old.rev.lastDate }, (o.rev.posSetAt || 0) > (old.rev.posSetAt || 0) ? {} : { pos: old.rev.pos }); } return o; });
       let nd = 0;
       d.decisions.forEach((x) => { const s = DB.sessions.find((y) => y.id === x.sid); if (!s) return; const p = s.pages.find((y) => y.page === x.page && y.at === x.at) || s.pages.find((y) => y.page === x.page && !y.merged); if (!p || p.decision === x.decision) return;
         p.decision = x.decision; p.decidedAt = x.decidedAt; nd++; if (x.states) { p.states = x.states; p.summary = x.summary; p.edited = true; } if (x.decision === 'approved' && d.settings.autoDel) deleteAudio(s, p); });
@@ -1678,7 +1736,7 @@
     const partial = ss.filter((s) => s.tkey && !s.tkeyDone && s.pages.some((p) => p.partial && !p.merged) && !DB.sessions.some((x) => x.tkey === s.tkey && x.tkeyDone));
     const todo = [];
     if (h) todo.push('حفظ ' + rangeTitle(h.range));
-    if (r) todo.push('مراجعة ' + ar(r.range.pages.length) + ' صفحات');
+    if (r) todo.push('مراجعة ' + rangeTitle(r.range));
     if (asgs.length) todo.push(asgs.length === 1 ? asgs[0].title : ar(asgs.length) + ' أوراد');
     if (redo) todo.push('إعادة ' + ar(redo) + ' صفحة');
     return { hp, rp, h, r, redo, asgs, plans, last, partial, todo, mem: memCount(kidId), any: !!(progs.length || plans.length || DB.assignments.some((a) => a.kidId === kidId && !a.archived)), didToday: !!last && daysSince(last) === 0, streak: streak(kidId) };
