@@ -1065,11 +1065,13 @@
   }
   // اختيار موضع: سورة + آية
   const sOptsHTML = (sel) => NAMES.map((n, i) => '<option value="' + (i + 1) + '"' + (i + 1 === sel ? ' selected' : '') + '>' + ar(i + 1) + ' – ' + esc(n) + '</option>').join('');
-  const posFields = (id, lab, s, a) => '<div class="field"><label>' + lab + '</label><div class="two" style="grid-template-columns:1fr 92px"><select id="' + id + 'S">' + sOptsHTML(s || 1) + '</select><input type="number" id="' + id + 'A" min="1" value="' + (a || 1) + '" placeholder="آية"></div><div class="sub" id="' + id + 'I" style="margin-top:4px"></div></div>';
+  const posFields = (id, lab, s, a, end) => '<div class="field"><label>' + lab + '</label><div class="two" style="grid-template-columns:1fr 92px"><select id="' + id + 'S">' + sOptsHTML(s || 1) + '</select><input type="number" inputmode="numeric" id="' + id + 'A" min="1" value="' + (a || '') + '" placeholder="' + (end ? 'آخرها' : 'آية ١') + '"></div><div class="sub" id="' + id + 'I" style="margin-top:4px"></div></div>';
   function bindPos(id, cb) {
-    const f = () => { const s = +$(id + 'S').value, mx = Q[s - 1].length; let a = +$(id + 'A').value || 1; if (a > mx) { a = mx; $(id + 'A').value = a; } $(id + 'A').max = mx; const g = gi(s, a); $(id + 'I').textContent = 'الصفحة ' + ar(ayList()[g].pg) + ' · «' + firstWords(g, 4) + '»' + (RUBSET.has(g) ? ' · بداية ربع' : ''); cb && cb(g); };
-    $(id + 'S').onchange = () => { $(id + 'A').value = 1; f(); }; $(id + 'A').oninput = f; f();
-    return () => gi(+$(id + 'S').value, +$(id + 'A').value || 1);
+    const end = $(id + 'A').placeholder === 'آخرها';
+    const val = () => { const s = +$(id + 'S').value, mx = Q[s - 1].length, v = +$(id + 'A').value; return Math.min(mx, v || (end ? mx : 1)); };
+    const f = () => { const s = +$(id + 'S').value, mx = Q[s - 1].length, a = val(); $(id + 'A').max = mx; const bad = +$(id + 'A').value > mx; const g = gi(s, a); $(id + 'I').innerHTML = (bad ? '<b style="color:var(--red)">سورة ' + esc(surahName(s)) + ' ' + ar(mx) + ' آية فقط</b> · ' : '') + 'آية ' + ar(a) + ' · الصفحة ' + ar(ayList()[g].pg) + ' · «' + esc(firstWords(g, 4)) + '»' + (RUBSET.has(g) ? ' · بداية ربع' : ''); cb && cb(g); };
+    $(id + 'S').onchange = f; $(id + 'A').oninput = f; $(id + 'A').onfocus = () => $(id + 'A').select(); f();
+    return () => gi(+$(id + 'S').value, val());
   }
   const memPagesOf = (st) => { const s = new Set(); st.mem.forEach((j) => juzPages(j).forEach((p) => s.add(p))); return [...s].sort((a, b) => a - b); };
 
@@ -1116,7 +1118,7 @@
     prefill();
     openModal('<h2>خطة مراجعة</h2><div class="field"><label>الابن</label><select id="wK">' + DB.kids.map((k) => '<option value="' + k.id + '">' + esc(k.name) + '</option>').join('') + '</select></div>' +
       '<div class="field"><label>ما الذي يراجعه؟ (الأجزاء التي يحفظها)</label>' + juzPicker() + '</div>' +
-      '<div class="field"><label>يحفظ أيضًا جزءًا غير كامل؟</label>' + segBtns('wX', ['0', '1'], '0', (v) => (v === '1' ? 'نعم، حدد من آية إلى آية' : 'لا')) + '</div><div id="wXb" style="display:none">' + posFields('wX1', 'من', 2, 1) + posFields('wX2', 'إلى', 2, 25) + '</div>' +
+      '<div class="field"><label>يحفظ أيضًا جزءًا غير كامل؟</label>' + segBtns('wX', ['0', '1'], '0', (v) => (v === '1' ? 'نعم، حدد من آية إلى آية' : 'لا')) + '</div><div id="wXb" style="display:none">' + posFields('wX1', 'من سورة', 1, '') + posFields('wX2', 'إلى سورة', 1, '', true) + '</div>' +
       '<div class="field"><label>تقسيم ورد المراجعة</label>' + segBtns('wU', ['page', 'rub', 'ayah'], st.unit, (v) => (v === 'page' ? 'ينتهي بآخر صفحة' : v === 'rub' ? 'بالأرباع' : 'بالآيات')) + '</div>' +
       '<div class="field" id="wRp"><label>يبدأ بكم صفحة يوميًا؟</label>' + segBtns('wR', [0.5, 1, 2, 3, 5, 10, 15, 20], st.rev, (v) => (v === 0.5 ? 'نصف' : ar(v))) + '</div>' +
       '<div class="field" id="wRr" style="display:none"><label>يبدأ بكم ربع يوميًا؟</label>' + segBtns('wRb', [1, 2, 3, 4, 8], st.rubs, (v) => (v === 1 ? 'ربع' : v === 2 ? 'ربعان' : v === 4 ? 'حزب' : v === 8 ? 'حزبان' : ar(v) + ' أرباع')) + '</div>' +
@@ -1310,7 +1312,7 @@
       const rubOpts = () => RUB.map((g, k) => { const [s1, a1] = sa(g); return '<option value="' + k + '">' + ar(k + 1) + ' · ' + esc(surahName(s1)) + ' ' + ar(a1) + ' «' + esc(firstWords(g)) + '»</option>'; }).join('');
       const draw = () => {
         $('aR').style.display = kind === 'ayah' ? 'block' : '';
-        if (kind === 'ayah') { $('aR').innerHTML = posFields('aF', 'من', 2, 1) + posFields('aT', 'إلى', 2, 25); gF = bindPos('aF', info); gT = bindPos('aT', info); return info(); }
+        if (kind === 'ayah') { $('aR').innerHTML = posFields('aF', 'من سورة', 1, '') + posFields('aT', 'إلى سورة', 1, '', true); gF = bindPos('aF', info); gT = bindPos('aT', info); $('aFS').addEventListener('change', () => { if (+$('aTS').value < +$('aFS').value) { $('aTS').value = $('aFS').value; $('aTS').onchange(); } info(); }); return info(); }
         if (kind === 'rub') { $('aR').innerHTML = '<div class="field"><label>من ربع</label><select id="aF">' + rubOpts() + '</select></div><div class="field"><label>إلى ربع</label><select id="aT">' + rubOpts() + '</select></div>'; }
         else $('aR').innerHTML = kind === 'pages' ? '<div class="field"><label>من صفحة</label><input type="number" id="aF" min="1" max="604" value="1"></div><div class="field"><label>إلى صفحة</label><input type="number" id="aT" min="1" max="604" value="2"></div>'
           : '<div class="field"><label>من ' + (kind === 'juz' ? 'الجزء' : 'سورة') + '</label><select id="aF">' + (kind === 'juz' ? nums(30) : sOpts) + '</select></div><div class="field"><label>إلى ' + (kind === 'juz' ? 'الجزء' : 'سورة') + '</label><select id="aT">' + (kind === 'juz' ? nums(30) : sOpts) + '</select></div>';
