@@ -345,7 +345,7 @@
     app.querySelectorAll('[data-cert]').forEach((b) => (b.onclick = () => certificate(kid, +b.dataset.cert)));
     celebrate(kid, kctx);
     $('lis').onclick = () => pickListen(kidId);
-    $('free').onclick = () => pickSurah((s) => startRecite({ kidId, range: { kind: 'surah', from: s }, title: 'سورة ' + surahName(s), tkey: 'free:' + kidId + ':' + s + ':' + today() }), true);
+    $('free').onclick = () => pickSurah((s) => pickAyah(s, (a) => startRecite({ kidId, range: a > 1 ? { kind: 'ayat', s, from: a, to: Q[s - 1].length } : { kind: 'surah', from: s }, free: true, title: 'سورة ' + surahName(s) + (a > 1 ? ' من الآية ' + ar(a) : ''), tkey: 'free:' + kidId + ':' + s + ':' + a + ':' + Date.now() })), true);
     app.querySelectorAll('[data-prr]').forEach((b) => (b.onclick = () => { const pr = DB.programs.find((x) => x.id === b.dataset.prr), r = nextRev(pr); if (r) startRecite({ kidId, range: r.range, title: 'مراجعة: ' + rangeTitle(r.range), programId: pr.id, part: 'rev', revWraps: r.wraps, revSeqLast: r.seqLast, tkey: revKey(pr, r) }); }));
     app.querySelectorAll('[data-prd]').forEach((b) => (b.onclick = () => { const pr = DB.programs.find((x) => x.id === b.dataset.prd), pages = redoPages(pr); if (pages.length) startRecite({ kidId, range: { kind: 'plist', pages }, title: 'إعادة: ' + rangeTitle({ kind: 'plist', pages }), programId: pr.id, part: 'redo', tkey: 'redo:' + pr.id + ':' + pages.join('-') }); }));
     app.querySelectorAll('[data-sv]').forEach((b) => (b.onclick = () => result(DB.sessions.find((x) => x.id === b.dataset.sv), () => kidHome(kidId), true)));
@@ -379,6 +379,23 @@
       sh.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { mode = b.dataset.m; sh.querySelectorAll('[data-m]').forEach((x) => x.classList.toggle('on', x === b)); }));
       $('sq').oninput = () => { const q = E.keyOf($('sq').value); sh.querySelectorAll('[data-s]').forEach((b) => b.classList.toggle('hidden', !!q && !b.dataset.n.includes(q))); };
       sh.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => { closeModal(); cb(+b.dataset.s, mode); }));
+    });
+  }
+
+  // من أين يبدأ؟ (أزرار سريعة لبدايات الأرباع والصفحات + رقم آية)
+  function pickAyah(s, cb) {
+    const n = Q[s - 1].length;
+    if (n <= 8) return cb(1);
+    const marks = [];
+    Q[s - 1].forEach(([a, t, pg], i) => { const g = gi(s, a); if (a > 1 && (RUBSET.has(g) || (i && Q[s - 1][i - 1][2] !== pg))) marks.push({ a, rub: RUBSET.has(g), pg }); });
+    openModal('<h2>سورة ' + esc(surahName(s)) + '</h2><button class="btn block" id="a1">' + ic('mic') + 'من أول السورة</button>' +
+      '<div class="field" style="margin-top:14px"><label>أو من آية</label><div class="two" style="grid-template-columns:1fr auto"><input type="number" inputmode="numeric" id="aN" min="1" max="' + n + '" placeholder="رقم الآية (١–' + ar(n) + ')"><button class="btn" id="aGo">ابدأ</button></div><div class="sub" id="aI" style="margin-top:4px"></div></div>' +
+      (marks.length ? '<div class="h3" style="margin:10px 0 6px">بدايات الأرباع والصفحات</div><div class="sl" style="max-height:38vh">' + marks.map((m) => '<button data-a="' + m.a + '"><span class="n">' + ar(m.a) + '</span>' + (m.rub ? '<b>ربع</b> ' : '') + '«' + esc(firstWords(gi(s, m.a), 3)) + '»<span class="meta">ص ' + ar(m.pg) + '</span></button>').join('') + '</div>' : ''), (sh) => {
+      const go = (a) => { closeModal(); cb(Math.max(1, Math.min(n, a || 1))); };
+      $('a1').onclick = () => go(1);
+      $('aN').oninput = () => { const a = Math.min(n, +$('aN').value || 1); $('aI').textContent = '«' + firstWords(gi(s, a), 4) + '» · ص ' + ar(Q[s - 1][a - 1][2]); };
+      $('aGo').onclick = () => go(+$('aN').value);
+      sh.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => go(+b.dataset.a)));
     });
   }
 
@@ -503,7 +520,7 @@
     if (o.tkey && !o.onlyPages) pages = pages.filter((p) => !ts.done[p.page]);
     if (!pages.length) return toast('لا توجد صفحات متبقية في هذا الورد');
     stopListen();
-    const session = { id: uid(), kidId: o.kidId, tkey: o.tkey || null, programId: o.programId || null, part: o.part || null, portionEnd: o.portionEnd, revWraps: o.revWraps || undefined, revSeqLast: o.revSeqLast, purpose: o.purpose || 'recite', target: o.target || null, noReview: o.purpose === 'read' || undefined, planId: o.planId || null, assignmentId: o.assignmentId || null, title: o.title, range: o.range, startedAt: Date.now(), pages: [], submitted: false };
+    const session = { id: uid(), kidId: o.kidId, tkey: o.tkey || null, programId: o.programId || null, part: o.part || null, portionEnd: o.portionEnd, revWraps: o.revWraps || undefined, revSeqLast: o.revSeqLast, purpose: o.purpose || 'recite', target: o.target || null, noReview: o.purpose === 'read' || undefined, planId: o.planId || null, assignmentId: o.assignmentId || null, title: o.title, range: o.range, free: o.free || undefined, startedAt: Date.now(), pages: [], submitted: false };
     DB.sessions.push(session); save();
     R = { session, sessionId: session.id, pages, pi: 0, mode: o.purpose === 'read' ? 'visible' : 'hidden', engine: engineOn() ? 'speech' : 'manual', listening: false, kidId: o.kidId, seg: 0, clipSeq: 0, resume: ts.part };
     if (Nat && DB.settings.pin) Nat.pin({ on: true }).catch(() => {});
@@ -545,7 +562,7 @@
   // يُنهي ملف التسجيل الحالي (ويبدأ التالي إن طُلب) ويعيد بياناته
   async function cutClip(nextId) {
     if (!R || !DB.settings.record) return null;
-    const page = R.pages[R.pi], from = R.clipFrom || 0, to = Math.min(R.matcher.pos, page.words.length) - 1, id = R.curClip;
+    const page = R.pages[R.pi], from = R.clipFrom || 0, to = Math.min(R.matcher.hi, page.words.length) - 1, id = R.curClip;
     let c = null;
     if (Nat) {
       try {
@@ -578,7 +595,7 @@
     const meta = () => {
       const c = counters();
       $('rcM').innerHTML = 'صفحة ' + ar(pi + 1) + ' من ' + ar(R.pages.length) + ' &nbsp;<span class="chip g">' + ic('check', ' style="width:14px;height:14px"') + ar(c.ok) + '</span>' + (c.err ? ' <span class="chip r">' + ar(c.err) + ' خطأ</span>' : '');
-      $('trk').style.width = ((pi + R.matcher.pos / page.words.length) / R.pages.length) * 100 + '%';
+      $('trk').style.width = ((pi + R.matcher.hi / page.words.length) / R.pages.length) * 100 + '%';
     };
     const cuts = surahCuts(page);
     const cur = () => {
@@ -587,20 +604,36 @@
       if (c) { c.classList.add('cur'); const r = c.getBoundingClientRect(); if (r.bottom > innerHeight - 200 || r.top < 110) scrollBy({ top: r.top - innerHeight / 3, behavior: 'smooth' }); }
       meta();
       // انتهت سورة داخل الصفحة: نغلق ملفها ونبدأ ملف السورة التالية
-      const k = cuts.find((i) => i >= (R.clipFrom || 0) && R.matcher.pos > i);
+      const k = cuts.find((i) => i >= (R.clipFrom || 0) && R.matcher.hi > i);
       if (k != null && !R.matcher.done && !R.cutting) { R.cutting = true; cutClip(nextClipId(page.page)).then((cl) => { if (R) { if (cl) R.pageClips.push(cl); R.cutting = false; } }); }
     };
     R.matcher = new E.Matcher(page.words, page.keys, {
       onChange: (i, st) => { const el = spans[i]; if (!el) return; R.matcherTouched = true; if (st === 'doubt-pending') return el.classList.add('dp'); el.className = 'w s' + st; cur(); },
       onDone: () => pageDone(),
+      onJump: () => cur(),
+      free: !!R.session.free,
     });
+    // الضغط على كلمة أو رقم آية: يبدأ القارئ من هناك
+    q.onclick = (e) => {
+      const el = e.target.closest('.w, .num'); if (!el || !R || !R.matcher) return;
+      let wi;
+      if (el.classList.contains('num')) { const s = +el.dataset.s, a = +el.dataset.a; wi = page.wordAyah.findIndex((x) => x[0] === s && x[1] > a || x[0] > s); if (wi < 0) return; }
+      else wi = +el.dataset.i;
+      const ay = page.wordAyah[wi], first = page.wordAyah.findIndex((x) => x[0] === ay[0] && x[1] === ay[1]);
+      const back = wi < R.matcher.pos;
+      openModal('<h2>' + (back ? 'تعيد من هنا؟' : 'تبدأ من هنا؟') + '</h2><p class="note">' + esc(surahName(ay[0])) + ' · الآية ' + ar(ay[1]) + (back ? '<br>ما قرأته قبل كده يفضل محفوظ، ولو صحّحت كلمة غلطت فيها هتتعلّم إنك صحّحتها.' : R.session.free ? '' : '<br>الكلمات اللي هتتخطاها هتتحسب غير مقروءة.') + '</p>' +
+        '<div class="btns"><button class="btn" id="jA">من أول الآية</button>' + (first !== wi ? '<button class="btn soft" id="jW">من هذه الكلمة</button>' : '') + '<button class="btn line" id="jN">إلغاء</button></div>', () => {
+        const go = (w) => { closeModal(); R.matcher.jump(w); toast(back ? 'رجعنا، كمّل من هنا' : 'ابدأ من هنا'); };
+        $('jA').onclick = () => go(first); if ($('jW')) $('jW').onclick = () => go(wi); $('jN').onclick = closeModal;
+      });
+    };
     if (prev) R.matcher.consumed = Object.assign({}, prev.consumed);
     R.pageClips = []; R.clipFrom = 0; R.curClip = nextClipId(page.page); R.prevPart = null;
     // إكمال صفحة بدأها في جلسة سابقة
     const pp = R.resume && R.resume[page.page];
     if (pp && pp.states && pp.pos) {
       R.prevPart = pp; R.resumed = true;
-      R.matcher.state = pp.states.slice(); R.matcher.pos = pp.pos; R.matcher.heard = Object.assign({}, pp.heard || {}); R.matcher.extra = Object.assign({}, pp.extra || {});
+      R.matcher.state = pp.states.slice(); R.matcher.pos = pp.pos; R.matcher.hi = pp.hi || pp.pos; R.matcher.from = pp.from || 0; R.matcher.heard = Object.assign({}, pp.heard || {}); R.matcher.extra = Object.assign({}, pp.extra || {});
       R.matcher.state.forEach((st, i) => { if (spans[i]) spans[i].className = 'w s' + st; });
       R.clipFrom = pp.pos;
     }
@@ -609,8 +642,8 @@
   }
   function pageResult(partial) {
     const page = R.pages[R.pi];
-    const upto = partial ? R.matcher.pos - 1 : page.words.length - 1;
-    const r = { page: page.page, at: Date.now(), pos: R.matcher.pos, states: R.matcher.state.slice(), heard: Object.assign({}, R.matcher.heard), extra: Object.assign({}, R.matcher.extra), summary: R.matcher.summary(), engine: R.engine, segs: readSegs(page, upto) };
+    const upto = partial ? R.matcher.hi - 1 : page.words.length - 1;
+    const r = { page: page.page, at: Date.now(), pos: R.matcher.hi, hi: R.matcher.hi, from: R.matcher.from || undefined, states: R.matcher.state.slice(), heard: Object.assign({}, R.matcher.heard), extra: Object.assign({}, R.matcher.extra), summary: R.matcher.summary(), engine: R.engine, segs: readSegs(page, upto) };
     if (partial) r.partial = true;
     return r;
   }
@@ -646,8 +679,8 @@
     R.busy = true;
     while (R.cutting) await new Promise((r) => setTimeout(r, 50));
     const sess = R.session, kidId = R.kidId;
-    const resumedNoNew = R.prevPart && R.matcher.pos === R.prevPart.pos;
-    const partial = !allDone && R.matcher && R.matcher.pos > 0 && !R.matcher.done && !resumedNoNew;
+    const resumedNoNew = R.prevPart && R.matcher.hi === R.prevPart.pos;
+    const partial = !allDone && R.matcher && R.matcher.hi > 0 && !R.matcher.done && !resumedNoNew;
     if (R.listening) { R.listening = false; if (Nat) { try { await Nat.stop(); } catch (e) {} } else if (R.rec) { try { R.rec.onend = null; R.rec.abort(); } catch (e) {} } }
     if (partial) { const res = pageResult(true); R.pageClips.push(await cutClip(null)); attachClips(res); sess.pages.push(res); if (res.clips) TJ.enqueue(sess.id, res.page); }
     else if (!allDone) await cutClip(null);
@@ -1849,6 +1882,6 @@
     }
     reschedule();
     if (Nat && Nat.addListener) try { Nat.addListener('pack', (e) => { if (e.error) return toast(e.error === 'not-tasmee' ? 'هذا الملف ليس من تطبيق تسميع' : 'تعذّر فتح الملف'); try { importPack(JSON.parse(e.json), e.dir); } catch (x) { toast('الملف تالف'); } }); } catch (e) {}
-    window.__tasmee = { importPack, buildP2K, buildK2P };
+    window.__tasmee = { importPack, buildP2K, buildK2P, R: () => R };
   }).catch(() => { app.innerHTML = '<div class="boot">تعذّر تحميل نص المصحف.</div>'; });
 })();

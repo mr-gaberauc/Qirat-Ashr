@@ -1,6 +1,6 @@
 {
   "name": "tasmee",
-  "version": "1.9.1",
+  "version": "2.0.0",
   "private": true,
   "description": "تسميع القرآن الكريم بالذكاء الاصطناعي مع متابعة ولي الأمر",
   "devDependencies": {

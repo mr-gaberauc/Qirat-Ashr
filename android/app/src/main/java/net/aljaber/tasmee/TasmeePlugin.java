@@ -695,12 +695,11 @@ public class TasmeePlugin extends Plugin {
 
         @Override
         public void onSegmentResults(Bundle b) {
+            // نرسل نهاية المقطع حتى لو كان فارغًا، لتبدأ الواجهة مقطعًا جديدًا
             String t = first(b);
-            if (t != null && !t.isEmpty()) {
-                JSObject r = new JSObject();
-                r.put("text", t);
-                notifyListeners("final", r);
-            }
+            JSObject r = new JSObject();
+            r.put("text", t == null ? "" : t);
+            notifyListeners("final", r);
         }
 
         @Override
